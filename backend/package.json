@@ -1,0 +1,17 @@
+{
+  "name": "erip-local-api",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.20"
+  },
+  "scripts": {
+    "start": "node --env-file-if-exists=.env server.mjs",
+    "check": "node --check server.mjs && node --check db.mjs && node --check sync_catalog.mjs && node --check scripts/provision-api-role.mjs",
+    "db:sync": "node --env-file-if-exists=.env sync_catalog.mjs",
+    "db:provision-api-role": "node --env-file-if-exists=.env scripts/provision-api-role.mjs"
+  },
+  "dependencies": {
+    "pg": "^8.23.1"
+  }
+}

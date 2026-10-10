@@ -1,7 +1,52 @@
-node_modules
-dist
+# JavaScript dependencies and build output
+node_modules/
+**/node_modules/
+dist/
+**/dist/
+.vite/
+coverage/
+
+# Local secrets and private credentials
 .env
 .env.*
+**/.env
+**/.env.*
 !.env.example
-.vscode
+!**/.env.example
+*.pem
+*.p12
+*.pfx
+*.key
+
+# Python environments and generated caches
+.venv/
+**/.venv/
+__pycache__/
+**/__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Large raster/source downloads and generated backups
+*.tif
+*.tiff
+*.zip
+*.7z
+*.rar
+backups/
+**/backups/
+*.dump
+*.dump.gz
+*.backup
+data/raw/
+data/downloads/
+downloads/
+data/*
+!data/README.md
+!data/source_register.json
+
+# Local editor and OS files
+.vscode/
 .DS_Store
+Thumbs.db

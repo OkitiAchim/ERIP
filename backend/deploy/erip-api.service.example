@@ -1,0 +1,23 @@
+[Unit]
+Description=ERIP local data API
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=erip
+Group=erip
+WorkingDirectory=/opt/erip/backend
+EnvironmentFile=/etc/erip/backend.env
+ExecStart=/usr/bin/node /opt/erip/backend/server.mjs
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=15
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadOnlyPaths=/srv/erip/data
+
+[Install]
+WantedBy=multi-user.target
