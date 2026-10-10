@@ -1,0 +1,1 @@
+export default function Reports() { return <section><h1 className="text-2xl font-semibold">Community Reports</h1><p className="mt-2 text-sm text-neutral-500">Community reporting is planned after the public-data MVP is stable.</p></section> }

@@ -1,0 +1,1 @@
+export default function Locations() { return <section><h1 className="text-2xl font-semibold">Locations</h1><p className="mt-2 text-sm text-neutral-500">Location intelligence will be added after the spatial data model is established.</p></section> }
