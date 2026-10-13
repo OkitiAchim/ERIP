@@ -44,7 +44,7 @@ Production startup fails closed if the database, PostGIS, migration/seed, assets
 
 ## Local frontend integration
 
-The frontend and backend live in this repository. Start PostgreSQL, then start the backend API from `backend` using its configured `.env` and `npm start`. In a second PowerShell terminal at the repository root, run:
+The frontend and backend live in this repository. Copy `.env.example` to `.env` for local frontend settings. Start PostgreSQL, then start the backend API from `backend` using its configured `.env` and `npm start`. In a second PowerShell terminal at the repository root, run:
 
 ```powershell
 npm ci
@@ -54,7 +54,7 @@ npm run dev -- --host 127.0.0.1
 
 Vite proxies `/api` to `ERIP_API_PROXY_TARGET`, which defaults to `http://127.0.0.1:8791`. The frontend's `VITE_ERIP_API_URL` is empty for same-origin API paths and should only be set to the deployed API origin when the production frontend is hosted on a different origin. In that case, configure that exact HTTPS origin in the backend's `CORS_ORIGINS` and manage any map-provider key through the hosting platform's frontend environment/secrets configuration.
 
-The API reads rasters from the mounted volume. Restoring the PostgreSQL dump without restoring the corresponding runtime asset archive leaves the API unready.
+The API reads rasters from the mounted volume. Restoring the PostgreSQL dump without restoring the corresponding runtime asset archive leaves the API unready. `VITE_MAPTILER_API_KEY` is embedded in browser-delivered assets at build time; treat it as a public, domain-restricted key, not a secret. Configure allowed referrers/domains, permitted APIs, and quota limits with the map provider.
 
 ## Backup
 
@@ -65,6 +65,13 @@ From PowerShell at the repository root, run:
 ```
 
 The script writes a custom-format PostgreSQL dump, a compressed archive of generated analysis assets and boundary files, and a manifest into the Git-ignored `backups/` directory. It validates the dump archive with `pg_restore --list` before reporting success. It uses the migration/admin URL from `backend/.env` when present, otherwise `DATABASE_URL`; credentials are passed through temporary libpq environment variables and cleared afterward. Copy completed backups to an encrypted off-host location under a retention policy. Raw downloaded inputs are not included; preserve them separately if pipeline rebuilds are required.
+
+## Local deployment readiness snapshot (13 October 2026)
+
+- Frontend production build succeeds and `npm run lint` passes. Backend `npm run check` passes.
+- Local frontend and its `/api` proxy return HTTP 200. API readiness reports PostgreSQL/PostGIS ready, one AOI, seven layers, and all required runtime assets present.
+- Page-level code splitting reduced the initial JavaScript bundle to about 414 kB (137 kB gzip). The interactive map chunk remains about 1.05 MB (287 kB gzip) and triggers Vite's 500 kB advisory.
+- These checks establish local build and integration readiness only. They do not verify the live hosting environment, production database/asset restore, access controls, monitoring, or backup recovery.
 
 ## Restore
 
@@ -87,5 +94,7 @@ The asset restore overwrites generated analysis and boundary files in the select
 
 - The hosting provider, domain, TLS termination, persistent-volume product, monitoring, and production secret manager remain undecided.
 - Production authentication/access policy, rate controls at the edge, resource sizing, cost limits, backup retention, restore cadence, and independent recovery evidence need acceptance review.
+- Confirm the hosting platform serves the frontend's SPA fallback for direct route loads and serves fingerprinted build assets with appropriate caching. Restrict the browser-visible map key to production and approved development origins.
 - The layer methods are relative, unvalidated screening; point profiles are not flood probability, depth, extent, forecast, or warnings.
-- Frontend production integration is scheduled after backend and hosting acceptance, not part of this runbook's local API state.
+- Local frontend and backend integration is implemented in this repository. Confirm the live frontend/API release and their environment settings against this runbook before the next production release.
+- Confirm a clean-checkout build, production API readiness, and persistent asset/database restoration in the selected hosting environment before calling deployment ready.

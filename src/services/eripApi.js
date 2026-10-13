@@ -19,6 +19,10 @@ export function getLayerCatalog() {
   return getJson("/api/layers");
 }
 
+export function getBoundary() {
+  return getJson("/api/boundary");
+}
+
 export function getLocationProfile(longitude, latitude) {
   const params = new URLSearchParams({ lng: longitude, lat: latitude });
   return getJson(`/api/location-profile?${params}`);

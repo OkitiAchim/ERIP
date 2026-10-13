@@ -1,21 +1,22 @@
+import { lazy, Suspense } from "react";
 import { Route, Routes } from "react-router-dom";
 import AppShell from "../components/layout/AppShell";
 
-import Dashboard from "../pages/Dashboard/Dashboard";
-import RiskMap from "../pages/RiskMap/RiskMap";
-import Locations from "../pages/Locations/Locations";
-import Reports from "../pages/Reports/Reports";
-import DataSources from "../pages/DataSources/DataSources";
+const Dashboard = lazy(() => import("../pages/Dashboard/Dashboard"));
+const RiskMap = lazy(() => import("../pages/RiskMap/RiskMap"));
+const Locations = lazy(() => import("../pages/Locations/Locations"));
+const Reports = lazy(() => import("../pages/Reports/Reports"));
+const DataSources = lazy(() => import("../pages/DataSources/DataSources"));
 
 export default function App() {
   return (
     <Routes>
       <Route element={<AppShell />}>
-        <Route path="/" element={<Dashboard />} />
-        <Route path="/map" element={<RiskMap />} />
-        <Route path="/locations" element={<Locations />} />
-        <Route path="/reports" element={<Reports />} />
-        <Route path="/data-sources" element={<DataSources />} />
+        <Route path="/" element={<Suspense fallback={<p className="py-12 text-sm text-neutral-500">Loading dashboard…</p>}><Dashboard /></Suspense>} />
+        <Route path="/map" element={<Suspense fallback={<p className="py-12 text-sm text-neutral-500">Loading map…</p>}><RiskMap /></Suspense>} />
+        <Route path="/locations" element={<Suspense fallback={<p className="py-12 text-sm text-neutral-500">Loading locations…</p>}><Locations /></Suspense>} />
+        <Route path="/reports" element={<Suspense fallback={<p className="py-12 text-sm text-neutral-500">Loading reports…</p>}><Reports /></Suspense>} />
+        <Route path="/data-sources" element={<Suspense fallback={<p className="py-12 text-sm text-neutral-500">Loading sources…</p>}><DataSources /></Suspense>} />
       </Route>
     </Routes>
   );
