@@ -29,10 +29,13 @@ export default function RiskMap() {
   const handledSearchKey = useRef(null);
   const [mapReady, setMapReady] = useState(false);
   const [mapError, setMapError] = useState("");
+  const [layerLoadStatus, setLayerLoadStatus] = useState({ sourceId: "", message: "", canRetry: false });
   const [showBoundary, setShowBoundary] = useState(true);
   const [mapSettingsOpen, setMapSettingsOpen] = useState(false);
   const [activeLayers, setActiveLayers] = useState(["susceptibility"]);
   const [selectedPoint, setSelectedPoint] = useState(null);
+  const imageSpecs = useRef(new Map());
+  const retryLayerRef = useRef(null);
   const catalogQuery = useQuery({ queryKey: ["erip-layer-catalog"], queryFn: getLayerCatalog, staleTime: 60_000, retry: 1 });
   const profileQuery = useQuery({
     queryKey: ["erip-location-profile", selectedPoint?.lng, selectedPoint?.lat],
@@ -55,6 +58,62 @@ export default function RiskMap() {
     });
     map.current = instance;
     instance.addControl(new maplibregl.NavigationControl({ showCompass: true, showZoom: true }), "bottom-right");
+    const retryAttempts = new Map();
+    const retryTimers = new Map();
+    const retryDelays = [1000, 3000, 8000, 15000, 30000];
+    const clearRetry = (sourceId) => {
+      const timer = retryTimers.get(sourceId);
+      if (timer) window.clearTimeout(timer);
+      retryTimers.delete(sourceId);
+      retryAttempts.delete(sourceId);
+    };
+    const retryImage = (sourceId) => {
+      const spec = imageSpecs.current.get(sourceId);
+      if (!spec) return false;
+      const attempt = (retryAttempts.get(sourceId) || 0) + 1;
+      if (attempt > retryDelays.length) {
+        setLayerLoadStatus({
+          sourceId,
+          message: `${spec.title} could not load after several attempts. Check your connection and retry.`,
+          canRetry: true,
+        });
+        return true;
+      }
+
+      retryAttempts.set(sourceId, attempt);
+      setLayerLoadStatus({
+        sourceId,
+        message: `Reconnecting to ${spec.title.toLowerCase()}…`,
+        canRetry: false,
+      });
+      const previousTimer = retryTimers.get(sourceId);
+      if (previousTimer) window.clearTimeout(previousTimer);
+      const delay = retryDelays[attempt - 1];
+      const timer = window.setTimeout(() => {
+        const source = instance.getSource(sourceId);
+        if (!source) return;
+        const retryUrl = new URL(spec.url, window.location.origin);
+        retryUrl.searchParams.set("_erip_retry", String(Date.now()));
+        source.updateImage({ url: retryUrl.toString(), coordinates: spec.coordinates });
+      }, delay);
+      retryTimers.set(sourceId, timer);
+      return true;
+    };
+    retryLayerRef.current = (sourceId) => {
+      const spec = imageSpecs.current.get(sourceId);
+      const source = instance.getSource(sourceId);
+      if (!spec || !source) return;
+      clearRetry(sourceId);
+      setLayerLoadStatus({
+        sourceId,
+        message: `Retrying ${spec.title.toLowerCase()}…`,
+        canRetry: false,
+      });
+      const retryUrl = new URL(spec.url, window.location.origin);
+      retryUrl.searchParams.set("_erip_retry", String(Date.now()));
+      source.updateImage({ url: retryUrl.toString(), coordinates: spec.coordinates });
+    };
+
     instance.once("load", () => {
       instance.addSource("akure-south-boundary", { type: "geojson", data: apiUrl("/api/boundary") });
       instance.addLayer({ id: "akure-south-fill", type: "fill", source: "akure-south-boundary", paint: { "fill-color": "#f8fafc", "fill-opacity": 0.025 } });
@@ -62,7 +121,19 @@ export default function RiskMap() {
       setMapReady(true);
       instance.resize();
     });
-    instance.on("error", (event) => { if (event?.error?.message) setMapError(event.error.message); });
+    instance.on("error", (event) => {
+      const sourceId = event?.sourceId;
+      if (sourceId && imageSpecs.current.has(sourceId) && retryImage(sourceId)) return;
+      if (event?.error?.message) setMapError("The map encountered a loading problem. Check your connection and reload the map.");
+    });
+    instance.on("sourcedata", (event) => {
+      if (!imageSpecs.current.has(event.sourceId) || event.sourceDataType !== "metadata") return;
+      clearRetry(event.sourceId);
+      setLayerLoadStatus((current) => current.sourceId === event.sourceId
+        ? { sourceId: "", message: "", canRetry: false }
+        : current);
+      setMapError("");
+    });
     instance.on("click", (event) => {
       const point = { lng: Number(event.lngLat.lng.toFixed(5)), lat: Number(event.lngLat.lat.toFixed(5)) };
       setSelectedPoint(point);
@@ -72,7 +143,15 @@ export default function RiskMap() {
     const resizeObserver = new ResizeObserver(() => instance.resize());
     resizeObserver.observe(mapContainer.current);
     return () => {
-      resizeObserver.disconnect(); marker.current?.remove(); instance.remove(); map.current = null; setMapReady(false);
+      resizeObserver.disconnect();
+      for (const timer of retryTimers.values()) window.clearTimeout(timer);
+      retryTimers.clear();
+      imageSpecs.current.clear();
+      retryLayerRef.current = null;
+      marker.current?.remove();
+      instance.remove();
+      map.current = null;
+      setMapReady(false);
     };
   }, []);
 
@@ -94,7 +173,10 @@ export default function RiskMap() {
     for (const layer of catalogQuery.data.layers.filter((item) => item.available && item.image_url)) {
       const sourceId = `erip-image-${layer.id}`;
       const layerId = `erip-layer-${layer.id}`;
-      if (!instance.getSource(sourceId)) instance.addSource(sourceId, { type: "image", url: apiUrl(layer.image_url), coordinates: layer.image_bounds });
+      const imageUrl = apiUrl(layer.image_url);
+      imageSpecs.current.set(sourceId, { url: imageUrl, coordinates: layer.image_bounds, title: layer.title });
+      if (!instance.getSource(sourceId) && !activeLayers.includes(layer.id)) continue;
+      if (!instance.getSource(sourceId)) instance.addSource(sourceId, { type: "image", url: imageUrl, coordinates: layer.image_bounds });
       if (!instance.getLayer(layerId)) {
         instance.addLayer({ id: layerId, type: "raster", source: sourceId, paint: { "raster-opacity": 0.78, "raster-resampling": "nearest" }, layout: { visibility: "none" } }, "akure-south-outline");
       }
@@ -176,7 +258,21 @@ export default function RiskMap() {
         </aside>
 
         <div className="relative h-full min-h-[520px] overflow-hidden"><div ref={mapContainer} className="absolute inset-0 h-full w-full" />
-          {mapError && <div className="absolute left-4 top-4 z-10 max-w-sm rounded-lg border border-amber-300/20 bg-[#111]/95 p-3 text-xs text-amber-100">{mapError}</div>}
+          {mapError && !layerLoadStatus.message && <div role="status" className="absolute left-4 top-4 z-10 max-w-sm rounded-lg border border-amber-300/20 bg-[#111]/95 p-3 text-xs text-amber-100">{mapError}</div>}
+          {layerLoadStatus.message && (
+            <div role="status" aria-live="polite" className="absolute left-4 top-4 z-10 flex max-w-[min(24rem,calc(100%-2rem))] items-center gap-3 rounded-lg border border-amber-300/20 bg-[#111]/95 p-3 text-xs text-amber-100">
+              <span>{layerLoadStatus.message}</span>
+              {layerLoadStatus.canRetry && (
+                <button
+                  type="button"
+                  onClick={() => retryLayerRef.current?.(layerLoadStatus.sourceId)}
+                  className="min-h-9 shrink-0 rounded-md border border-white/10 px-3 text-xs text-white transition hover:bg-white/[0.08] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-200"
+                >
+                  Retry layer
+                </button>
+              )}
+            </div>
+          )}
           {profileQuery.isFetching && <div className="absolute left-4 top-4 z-10 rounded-lg bg-[#090909]/90 px-3 py-2 text-xs text-neutral-300">Reading location evidence…</div>}
           {selectedPoint && (profileQuery.data || profileQuery.error) && <div className="scrollbar-hidden overscroll-contain absolute bottom-4 left-4 z-10 max-h-[55%] w-[min(340px,calc(100%-2rem))] overflow-y-auto rounded-xl border border-white/10 bg-[#090909]/95 p-4 shadow-2xl backdrop-blur">
             <div className="flex items-start justify-between gap-3"><div><p className="text-[10px] uppercase tracking-wider text-neutral-600">Location profile</p>{selectedPoint.label && <p className="mt-1 line-clamp-2 text-xs text-neutral-300">{selectedPoint.label}</p>}<p className="mt-1 text-xs text-neutral-500">{selectedPoint.lat}, {selectedPoint.lng}</p></div><button type="button" onClick={() => { setSelectedPoint(null); marker.current?.remove(); }} className="text-xs text-neutral-500 hover:text-white">Close</button></div>
@@ -189,3 +285,4 @@ export default function RiskMap() {
     </section>
   );
 }
+
