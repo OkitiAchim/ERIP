@@ -52,8 +52,31 @@ function LayerCatalogPanel({ catalogQuery, availableLayers, activeLayers, toggle
       {catalogQuery.data?.not_available?.length > 0 && <div className="mt-4 border-t border-white/[0.06] pt-3"><p className="text-[10px] uppercase tracking-wider text-neutral-600">Data gaps</p>{catalogQuery.data.not_available.map((item) => <p key={item.id} className="mt-2 text-[10px] leading-4 text-neutral-600">{item.title}: {item.reason}</p>)}</div>}
       <div className="my-4 border-t border-white/[0.06]" />
       <p className="text-[10px] uppercase tracking-wider text-neutral-600">Legend</p>
-      {availableLayers.filter((layer) => activeLayers.includes(layer.id)).map((layer) => <div key={layer.id} className="mt-2 space-y-1 text-[10px] text-neutral-400"><p className="text-neutral-300">{layer.title}</p>{(layer.legend || []).map((entry) => <div key={entry.label} className="flex items-center gap-2"><span className="size-2 rounded-full" style={{ backgroundColor: entry.color }} />{entry.label}</div>)}</div>)}
-      <p className="mt-4 text-[10px] leading-4 text-neutral-600">Mean annual rainfall for 1991–2020 is shown on the native ~5 km CHIRPS grid and clipped to the study area. <MethodologyTooltip>The susceptibility layer is relative and has not been validated with flood-event observations.</MethodologyTooltip></p>
+      {availableLayers.filter((layer) => activeLayers.includes(layer.id)).map((layer) => (
+        <div key={layer.id} className="mt-2 space-y-1 text-[10px] text-neutral-400">
+          <p className="text-neutral-300">{layer.title}</p>
+          {layer.id === "rainfall" ? (
+            <>
+              <div
+                role="img"
+                aria-label="Relative rainfall scale: saturated cyan indicates lower mean annual rainfall and pale blue indicates higher mean annual rainfall."
+                className="h-2 rounded-full border border-white/10"
+                style={{ background: "linear-gradient(to right, #00e5ff, #38bdf8, #f0f9ff)" }}
+              />
+              <div className="flex justify-between gap-3 text-[10px] text-neutral-400">
+                <span>Lower mean annual rainfall</span>
+                <span className="text-right">Higher mean annual rainfall</span>
+              </div>
+              <p className="text-[10px] text-neutral-500">Saturated cyan → pale blue · mm/year</p>
+            </>
+          ) : (layer.legend || []).map((entry) => (
+            <div key={entry.label} className="flex items-center gap-2">
+              <span className="size-2 rounded-full" style={{ backgroundColor: entry.color }} />{entry.label}
+            </div>
+          ))}
+        </div>
+      ))}
+      <p className="mt-4 text-[10px] leading-4 text-neutral-600">Rainfall shows average annual totals for 1991–2020 on the native ~5 km CHIRPS grid, clipped to the study area. It is long-term context, not event rainfall or a storm forecast. <MethodologyTooltip>The susceptibility layer is relative and has not been validated with flood-event observations.</MethodologyTooltip></p>
       {catalogQuery.data?.weight_sensitivity && <p className="mt-2 text-[10px] leading-4 text-neutral-600">Upper-tertile overlap in the weight sensitivity runs: {catalogQuery.data.weight_sensitivity.upper_tertile_jaccard_min.toFixed(2)}–{catalogQuery.data.weight_sensitivity.upper_tertile_jaccard_max.toFixed(2)}.</p>}
     </>
   );
