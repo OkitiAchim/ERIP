@@ -7,7 +7,7 @@ import {
   MessageSquareWarning,
 } from "lucide-react";
 
-const nav = [
+export const navigationItems = [
   {
     to: "/",
     label: "Overview",
@@ -47,7 +47,7 @@ export default function Sidebar() {
         </div>
 
         <nav className="space-y-1">
-          {nav.map(({ to, label, icon: Icon, end }) => (
+          {navigationItems.map(({ to, label, icon: Icon, end }) => (
             <NavLink
               key={to}
               to={to}
@@ -80,3 +80,4 @@ export default function Sidebar() {
     </aside>
   );
 }
+

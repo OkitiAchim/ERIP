@@ -1,17 +1,36 @@
 import { useEffect, useRef, useState } from "react";
-import { Map, MapPin, Search, X } from "lucide-react";
-import { NavLink, useNavigate } from "react-router-dom";
+import { Map, MapPin, Menu, Search, X } from "lucide-react";
+import { NavLink, useLocation, useNavigate } from "react-router-dom";
+import { navigationItems } from "./Sidebar";
 
 const MAPTILER_SEARCH_URL = "https://api.maptiler.com/geocoding";
 
 export default function Header() {
   const navigate = useNavigate();
+  const location = useLocation();
   const inputRef = useRef(null);
+  const mobileNavButtonRef = useRef(null);
   const [searchOpen, setSearchOpen] = useState(false);
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [results, setResults] = useState([]);
   const [searching, setSearching] = useState(false);
   const [searchError, setSearchError] = useState("");
+
+  useEffect(() => {
+    setMobileNavOpen(false);
+  }, [location.pathname]);
+
+  useEffect(() => {
+    if (!mobileNavOpen) return undefined;
+    const handleKeyDown = (event) => {
+      if (event.key !== "Escape") return;
+      setMobileNavOpen(false);
+      mobileNavButtonRef.current?.focus();
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [mobileNavOpen]);
 
   useEffect(() => {
     if (!searchOpen) return undefined;
@@ -79,25 +98,44 @@ export default function Header() {
   return (
     <header className="sticky top-0 z-50 border-b border-white/[0.07] bg-[#050505]/90 backdrop-blur-xl">
       <div className="mx-auto flex h-16 max-w-[1600px] items-center justify-between px-4 md:px-6">
-        <NavLink to="/" className="flex items-center gap-3">
-          <div className="grid size-8 place-items-center rounded-lg border border-white/10 bg-white/[0.04]">
-            <Map className="size-4" />
-          </div>
-          <div>
-            <div className="text-sm font-semibold tracking-tight">ERIP</div>
-            <div className="hidden text-[10px] uppercase tracking-[0.2em] text-neutral-500 sm:block">
-              Environmental Intelligence
+        <div className="flex min-w-0 items-center gap-3">
+          <button
+            ref={mobileNavButtonRef}
+            type="button"
+            aria-label={mobileNavOpen ? "Close navigation menu" : "Open navigation menu"}
+            aria-expanded={mobileNavOpen}
+            aria-controls="mobile-primary-navigation"
+            onClick={() => {
+              setSearchOpen(false);
+              setMobileNavOpen((open) => !open);
+            }}
+            className="grid size-11 shrink-0 place-items-center rounded-lg border border-white/[0.07] bg-white/[0.02] text-neutral-300 transition hover:border-white/15 hover:bg-white/[0.05] hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-200 md:hidden"
+          >
+            {mobileNavOpen ? <X className="size-4" /> : <Menu className="size-4" />}
+          </button>
+          <NavLink to="/" className="flex min-w-0 items-center gap-3">
+            <div className="grid size-8 place-items-center rounded-lg border border-white/10 bg-white/[0.04]">
+              <Map className="size-4" />
             </div>
-          </div>
-        </NavLink>
+            <div>
+              <div className="text-sm font-semibold tracking-tight">ERIP</div>
+              <div className="hidden text-[10px] uppercase tracking-[0.2em] text-neutral-500 sm:block">
+                Environmental Intelligence
+              </div>
+            </div>
+          </NavLink>
+        </div>
 
         <div className="relative flex items-center gap-2">
           <button
             type="button"
             aria-expanded={searchOpen}
             aria-controls="location-search-panel"
-            onClick={() => setSearchOpen((open) => !open)}
-            className="flex h-9 items-center gap-2 rounded-lg border border-white/[0.07] bg-white/[0.02] px-2 text-xs text-neutral-400 transition hover:border-white/10 hover:text-neutral-200 sm:px-3"
+            onClick={() => {
+              setMobileNavOpen(false);
+              setSearchOpen((open) => !open);
+            }}
+            className="flex h-11 items-center gap-2 rounded-lg border border-white/[0.07] bg-white/[0.02] px-2 text-xs text-neutral-400 transition hover:border-white/10 hover:text-neutral-200 sm:h-9 sm:px-3"
           >
             <Search className="size-3.5" />
             <span className="hidden sm:inline">Search locations</span>
@@ -142,6 +180,38 @@ export default function Header() {
           )}
         </div>
       </div>
+
+      <nav
+        id="mobile-primary-navigation"
+        aria-label="Primary navigation"
+        className={`${mobileNavOpen ? "block" : "hidden"} border-t border-white/[0.07] bg-[#070707] md:hidden`}
+      >
+        <div className="mx-auto max-w-[1600px] space-y-1 px-4 py-3">
+          {navigationItems.map(({ to, label, icon: Icon, end }) => (
+            <NavLink
+              key={to}
+              to={to}
+              end={end}
+              onClick={() => setMobileNavOpen(false)}
+              className={({ isActive }) =>
+                `flex min-h-11 items-center gap-3 rounded-lg px-3 text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-200 ${
+                  isActive
+                    ? "bg-white/[0.08] text-white"
+                    : "text-neutral-400 hover:bg-white/[0.04] hover:text-neutral-100"
+                }`
+              }
+            >
+              {({ isActive }) => (
+                <>
+                  <Icon className={`size-4 ${isActive ? "text-white" : "text-neutral-500"}`} />
+                  <span>{label}</span>
+                </>
+              )}
+            </NavLink>
+          ))}
+        </div>
+      </nav>
     </header>
   );
 }
+
