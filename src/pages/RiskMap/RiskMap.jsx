@@ -3,9 +3,12 @@ import { useQuery } from "@tanstack/react-query";
 import { useLocation } from "react-router-dom";
 import { AlertCircle, Layers3, MapPin, SlidersHorizontal } from "lucide-react";
 import * as maplibregl from "maplibre-gl";
+import maplibreWorkerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url";
 import "maplibre-gl/dist/maplibre-gl.css";
 import { apiUrl, getLayerCatalog, getLocationProfile } from "@/services/eripApi";
 import MethodologyTooltip from "@/components/MethodologyTooltip";
+
+maplibregl.setWorkerUrl(maplibreWorkerUrl);
 
 const number = (value, digits = 2) => Number.isFinite(value) ? value.toFixed(digits) : "—";
 const layerStatus = {
