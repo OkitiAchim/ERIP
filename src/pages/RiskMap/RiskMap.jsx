@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useLocation } from "react-router-dom";
-import { AlertCircle, Layers3, MapPin, SlidersHorizontal } from "lucide-react";
+import { AlertCircle, Layers3, MapPin, SlidersHorizontal, X } from "lucide-react";
 import * as maplibregl from "maplibre-gl";
 import maplibreWorkerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url";
 import "maplibre-gl/dist/maplibre-gl.css";
@@ -21,6 +21,44 @@ const layerStatus = {
   buildings: { label: "OSM buildings", note: "Building coverage and extraction date are not confirmed." },
 };
 
+function LayerCatalogPanel({ catalogQuery, availableLayers, activeLayers, toggleLayer, onClose }) {
+  return (
+    <>
+      <div className="flex items-center justify-between gap-3">
+        <div className="flex items-center gap-2">
+          <Layers3 className="size-4 text-neutral-400" />
+          <h2 id={onClose ? "mobile-layer-panel-title" : undefined} className="text-xs font-medium text-neutral-200">Available layers</h2>
+        </div>
+        {onClose && (
+          <button type="button" onClick={onClose} aria-label="Close map layer controls" className="grid size-10 shrink-0 place-items-center rounded-lg border border-white/[0.08] text-neutral-300 transition hover:bg-white/[0.06] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-200">
+            <X className="size-4" />
+          </button>
+        )}
+      </div>
+      {catalogQuery.isLoading && <p className="mt-4 text-xs text-neutral-500">Loading the local layer catalog…</p>}
+      {catalogQuery.isError && <div className="mt-4 rounded-lg border border-rose-400/20 bg-rose-400/5 p-3 text-xs text-rose-200"><AlertCircle className="mb-2 size-4" />Start the ERIP local API to load data layers.</div>}
+      <div className="mt-3 space-y-1">
+        {availableLayers.map((layer) => (
+          <label key={layer.id} className="flex min-h-12 cursor-pointer gap-3 rounded-lg p-3 transition hover:bg-white/[0.04]">
+            <input type="checkbox" className="mt-0.5 size-4 shrink-0 accent-amber-300" checked={activeLayers.includes(layer.id)} onChange={() => toggleLayer(layer.id)} />
+            <span className="min-w-0">
+              <span className="block text-xs font-medium text-neutral-200">{layer.title}</span>
+              <span className="mt-1 block text-[10px] leading-4 text-neutral-500">{layer.units}</span>
+              <span className="mt-1 block text-[10px] leading-4 text-neutral-600">{layer.source_date} · {layer.analysis_resolution}</span>
+            </span>
+          </label>
+        ))}
+      </div>
+      {catalogQuery.data?.not_available?.length > 0 && <div className="mt-4 border-t border-white/[0.06] pt-3"><p className="text-[10px] uppercase tracking-wider text-neutral-600">Data gaps</p>{catalogQuery.data.not_available.map((item) => <p key={item.id} className="mt-2 text-[10px] leading-4 text-neutral-600">{item.title}: {item.reason}</p>)}</div>}
+      <div className="my-4 border-t border-white/[0.06]" />
+      <p className="text-[10px] uppercase tracking-wider text-neutral-600">Legend</p>
+      {availableLayers.filter((layer) => activeLayers.includes(layer.id)).map((layer) => <div key={layer.id} className="mt-2 space-y-1 text-[10px] text-neutral-400"><p className="text-neutral-300">{layer.title}</p>{(layer.legend || []).map((entry) => <div key={entry.label} className="flex items-center gap-2"><span className="size-2 rounded-full" style={{ backgroundColor: entry.color }} />{entry.label}</div>)}</div>)}
+      <p className="mt-4 text-[10px] leading-4 text-neutral-600">Monthly rainfall is shown at its native ~5 km grid. <MethodologyTooltip>The susceptibility layer is relative and has not been validated with flood-event observations.</MethodologyTooltip></p>
+      {catalogQuery.data?.weight_sensitivity && <p className="mt-2 text-[10px] leading-4 text-neutral-600">Upper-tertile overlap in the weight sensitivity runs: {catalogQuery.data.weight_sensitivity.upper_tertile_jaccard_min.toFixed(2)}–{catalogQuery.data.weight_sensitivity.upper_tertile_jaccard_max.toFixed(2)}.</p>}
+    </>
+  );
+}
+
 export default function RiskMap() {
   const location = useLocation();
   const mapContainer = useRef(null);
@@ -32,10 +70,12 @@ export default function RiskMap() {
   const [layerLoadStatus, setLayerLoadStatus] = useState({ sourceId: "", message: "", canRetry: false });
   const [showBoundary, setShowBoundary] = useState(true);
   const [mapSettingsOpen, setMapSettingsOpen] = useState(false);
+  const [mobileLayerPanelOpen, setMobileLayerPanelOpen] = useState(false);
   const [activeLayers, setActiveLayers] = useState(["susceptibility"]);
   const [selectedPoint, setSelectedPoint] = useState(null);
   const imageSpecs = useRef(new Map());
   const retryLayerRef = useRef(null);
+  const mobileLayerButtonRef = useRef(null);
   const catalogQuery = useQuery({ queryKey: ["erip-layer-catalog"], queryFn: getLayerCatalog, staleTime: 60_000, retry: 1 });
   const profileQuery = useQuery({
     queryKey: ["erip-location-profile", selectedPoint?.lng, selectedPoint?.lat],
@@ -45,7 +85,19 @@ export default function RiskMap() {
   });
 
   useEffect(() => {
+    if (!mobileLayerPanelOpen) return undefined;
+    const handleKeyDown = (event) => {
+      if (event.key !== "Escape") return;
+      setMobileLayerPanelOpen(false);
+      mobileLayerButtonRef.current?.focus();
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [mobileLayerPanelOpen]);
+
+  useEffect(() => {
     if (!mapContainer.current || map.current) return undefined;
+    const currentImageSpecs = imageSpecs.current;
     const apiKey = import.meta.env.VITE_MAPTILER_API_KEY;
     if (!apiKey) {
       setMapError("The basemap key is not configured. Add VITE_MAPTILER_API_KEY to the local frontend environment.");
@@ -68,7 +120,7 @@ export default function RiskMap() {
       retryAttempts.delete(sourceId);
     };
     const retryImage = (sourceId) => {
-      const spec = imageSpecs.current.get(sourceId);
+      const spec = currentImageSpecs.get(sourceId);
       if (!spec) return false;
       const attempt = (retryAttempts.get(sourceId) || 0) + 1;
       if (attempt > retryDelays.length) {
@@ -92,7 +144,7 @@ export default function RiskMap() {
       const timer = window.setTimeout(() => {
         const source = instance.getSource(sourceId);
         if (!source) return;
-        const retryUrl = new URL(spec.url, window.location.origin);
+        const retryUrl = new window.URL(spec.url, window.location.origin);
         retryUrl.searchParams.set("_erip_retry", String(Date.now()));
         source.updateImage({ url: retryUrl.toString(), coordinates: spec.coordinates });
       }, delay);
@@ -100,7 +152,7 @@ export default function RiskMap() {
       return true;
     };
     retryLayerRef.current = (sourceId) => {
-      const spec = imageSpecs.current.get(sourceId);
+      const spec = currentImageSpecs.get(sourceId);
       const source = instance.getSource(sourceId);
       if (!spec || !source) return;
       clearRetry(sourceId);
@@ -109,7 +161,7 @@ export default function RiskMap() {
         message: `Retrying ${spec.title.toLowerCase()}…`,
         canRetry: false,
       });
-      const retryUrl = new URL(spec.url, window.location.origin);
+      const retryUrl = new window.URL(spec.url, window.location.origin);
       retryUrl.searchParams.set("_erip_retry", String(Date.now()));
       source.updateImage({ url: retryUrl.toString(), coordinates: spec.coordinates });
     };
@@ -123,11 +175,11 @@ export default function RiskMap() {
     });
     instance.on("error", (event) => {
       const sourceId = event?.sourceId;
-      if (sourceId && imageSpecs.current.has(sourceId) && retryImage(sourceId)) return;
+      if (sourceId && currentImageSpecs.has(sourceId) && retryImage(sourceId)) return;
       if (event?.error?.message) setMapError("The map encountered a loading problem. Check your connection and reload the map.");
     });
     instance.on("sourcedata", (event) => {
-      if (!imageSpecs.current.has(event.sourceId) || event.sourceDataType !== "metadata") return;
+      if (!currentImageSpecs.has(event.sourceId) || event.sourceDataType !== "metadata") return;
       clearRetry(event.sourceId);
       setLayerLoadStatus((current) => current.sourceId === event.sourceId
         ? { sourceId: "", message: "", canRetry: false }
@@ -146,7 +198,7 @@ export default function RiskMap() {
       resizeObserver.disconnect();
       for (const timer of retryTimers.values()) window.clearTimeout(timer);
       retryTimers.clear();
-      imageSpecs.current.clear();
+      currentImageSpecs.clear();
       retryLayerRef.current = null;
       marker.current?.remove();
       instance.remove();
@@ -244,23 +296,21 @@ export default function RiskMap() {
         </div>
       </div>
 
-      <div className="grid h-[calc(100vh-12rem)] min-h-[520px] overflow-hidden rounded-2xl border border-white/[0.07] bg-[#090909] lg:grid-cols-[260px_minmax(0,1fr)]">
-        <aside className="overflow-y-auto border-b border-white/[0.07] p-4 lg:border-b-0 lg:border-r">
-          <div className="flex items-center gap-2"><Layers3 className="size-4 text-neutral-400" /><h2 className="text-xs font-medium text-neutral-200">Available layers</h2></div>
-          {catalogQuery.isLoading && <p className="mt-4 text-xs text-neutral-500">Loading the local layer catalog…</p>}
-          {catalogQuery.isError && <div className="mt-4 rounded-lg border border-rose-400/20 bg-rose-400/5 p-3 text-xs text-rose-200"><AlertCircle className="mb-2 size-4" />Start the ERIP local API to load data layers.</div>}
-          <div className="mt-4 space-y-1">{availableLayers.map((layer) => <label key={layer.id} className="flex cursor-pointer gap-3 rounded-lg p-3 transition hover:bg-white/[0.04]"><input type="checkbox" className="mt-0.5 size-3.5 accent-amber-300" checked={activeLayers.includes(layer.id)} onChange={() => toggleLayer(layer.id)} /><span className="min-w-0"><span className="block text-xs font-medium text-neutral-200">{layer.title}</span><span className="mt-1 block text-[10px] leading-4 text-neutral-500">{layer.units}</span><span className="mt-1 block text-[10px] leading-4 text-neutral-600">{layer.source_date} · {layer.analysis_resolution}</span></span></label>)}</div>
-          {catalogQuery.data?.not_available?.length > 0 && <div className="mt-4 border-t border-white/[0.06] pt-3"><p className="text-[10px] uppercase tracking-wider text-neutral-600">Data gaps</p>{catalogQuery.data.not_available.map((item) => <p key={item.id} className="mt-2 text-[10px] leading-4 text-neutral-600">{item.title}: {item.reason}</p>)}</div>}
-          <div className="my-4 border-t border-white/[0.06]" /><p className="text-[10px] uppercase tracking-wider text-neutral-600">Legend</p>
-          {availableLayers.filter((layer) => activeLayers.includes(layer.id)).map((layer) => <div key={layer.id} className="mt-2 space-y-1 text-[10px] text-neutral-400"><p className="text-neutral-300">{layer.title}</p>{(layer.legend || []).map((entry) => <div key={entry.label} className="flex items-center gap-2"><span className="size-2 rounded-full" style={{ backgroundColor: entry.color }} />{entry.label}</div>)}</div>)}
-          <p className="mt-4 text-[10px] leading-4 text-neutral-600">Monthly rainfall is shown at its native ~5 km grid. <MethodologyTooltip>The susceptibility layer is relative and has not been validated with flood-event observations.</MethodologyTooltip></p>
-          {catalogQuery.data?.weight_sensitivity && <p className="mt-2 text-[10px] leading-4 text-neutral-600">Upper-tertile overlap in the weight sensitivity runs: {catalogQuery.data.weight_sensitivity.upper_tertile_jaccard_min.toFixed(2)}–{catalogQuery.data.weight_sensitivity.upper_tertile_jaccard_max.toFixed(2)}.</p>}
+      <div className="grid h-[calc(100vh-12rem)] min-h-[520px] grid-cols-1 overflow-hidden rounded-2xl border border-white/[0.07] bg-[#090909] lg:grid-cols-[260px_minmax(0,1fr)]">
+        <aside className="hidden overflow-y-auto p-4 lg:block lg:border-r lg:border-white/[0.07]">
+          <LayerCatalogPanel catalogQuery={catalogQuery} availableLayers={availableLayers} activeLayers={activeLayers} toggleLayer={toggleLayer} />
         </aside>
 
         <div className="relative h-full min-h-[520px] overflow-hidden"><div ref={mapContainer} className="absolute inset-0 h-full w-full" />
-          {mapError && !layerLoadStatus.message && <div role="status" className="absolute left-4 top-4 z-10 max-w-sm rounded-lg border border-amber-300/20 bg-[#111]/95 p-3 text-xs text-amber-100">{mapError}</div>}
+          <button ref={mobileLayerButtonRef} type="button" onClick={() => setMobileLayerPanelOpen((open) => !open)} aria-expanded={mobileLayerPanelOpen} aria-controls="mobile-layer-panel" aria-label={mobileLayerPanelOpen ? "Close map layer controls" : `Open map layer controls; ${availableLayers.length} layers available`} className="absolute right-4 top-4 z-20 flex min-h-11 items-center gap-2 rounded-lg border border-white/10 bg-[#090909]/95 px-3 text-xs font-medium text-neutral-200 shadow-lg backdrop-blur transition hover:bg-[#171717] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-200 lg:hidden">
+            <Layers3 className="size-4 text-amber-200" /><span>Layers</span><span className="rounded-md bg-white/[0.08] px-1.5 py-0.5 text-[10px] text-neutral-300">{activeLayers.length}</span>
+          </button>
+          <div id="mobile-layer-panel" hidden={!mobileLayerPanelOpen} role="region" aria-labelledby="mobile-layer-panel-title" className={`absolute inset-x-0 bottom-0 z-20 max-h-[76%] overflow-y-auto overscroll-contain rounded-t-2xl border border-white/10 bg-[#090909]/[0.98] p-4 pb-[calc(1rem+env(safe-area-inset-bottom))] shadow-2xl backdrop-blur-xl lg:hidden ${mobileLayerPanelOpen ? "block" : "hidden"}`}>
+            <LayerCatalogPanel catalogQuery={catalogQuery} availableLayers={availableLayers} activeLayers={activeLayers} toggleLayer={toggleLayer} onClose={() => setMobileLayerPanelOpen(false)} />
+          </div>
+          {mapError && !layerLoadStatus.message && <div role="status" className="absolute left-4 top-16 z-10 max-w-sm rounded-lg border border-amber-300/20 bg-[#111]/95 p-3 text-xs text-amber-100 lg:top-4">{mapError}</div>}
           {layerLoadStatus.message && (
-            <div role="status" aria-live="polite" className="absolute left-4 top-4 z-10 flex max-w-[min(24rem,calc(100%-2rem))] items-center gap-3 rounded-lg border border-amber-300/20 bg-[#111]/95 p-3 text-xs text-amber-100">
+            <div role="status" aria-live="polite" className="absolute left-4 top-16 z-10 flex max-w-[min(24rem,calc(100%-2rem))] items-center gap-3 rounded-lg border border-amber-300/20 bg-[#111]/95 p-3 text-xs text-amber-100 lg:top-4">
               <span>{layerLoadStatus.message}</span>
               {layerLoadStatus.canRetry && (
                 <button
