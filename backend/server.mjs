@@ -1,10 +1,13 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID, timingSafeEqual } from "node:crypto";
+import { Buffer } from "node:buffer";
 import { createReadStream, existsSync, readFileSync } from "node:fs";
+import { mkdir, rename, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { dirname, isAbsolute, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { execFile } from "node:child_process";
 import { databaseReadiness, loadPersistedLayers, pool } from "./db.mjs";
+import { runtimeAssetPaths } from "./runtime-assets.mjs";
 
 const backendDir = dirname(fileURLToPath(import.meta.url));
 const rootDir = resolve(backendDir, "..");
@@ -21,6 +24,8 @@ const host = process.env.HOST || (isProduction ? "0.0.0.0" : "127.0.0.1");
 const maxConcurrentProfiles = process.env.PROFILE_MAX_CONCURRENCY === undefined
   ? 4
   : Number(process.env.PROFILE_MAX_CONCURRENCY);
+const bootstrapToken = process.env.ERIP_BOOTSTRAP_TOKEN || "";
+const bootstrapAssetSet = new Set(runtimeAssetPaths);
 
 function configuredOrigins() {
   const raw = process.env.CORS_ORIGINS;
@@ -62,7 +67,7 @@ function validateConfiguration() {
   if (isProduction) {
     if (!process.env.DATABASE_URL) throw new Error("Production requires DATABASE_URL.");
     if (process.env.DATABASE_SSL !== "true") throw new Error("Production requires DATABASE_SSL=true.");
-    if (!process.env.ERIP_DATA_DIR) throw new Error("Production requires ERIP_DATA_DIR for persistent assets.");
+    if (!process.env.ERIP_DATA_DIR) throw new Error("Production requires ERIP_DATA_DIR for runtime assets.");
   }
 }
 
@@ -139,6 +144,83 @@ function streamFile(filePath, contentType, cacheControl, response, requestId) {
   stream.pipe(response);
 }
 
+function bootstrapRequestAuthorized(request) {
+  const authorization = request.headers.authorization || "";
+  if (!bootstrapToken || bootstrapToken.length < 32 || !authorization.startsWith("Bearer ")) return false;
+  const provided = Buffer.from(authorization.slice(7));
+  const expected = Buffer.from(bootstrapToken);
+  return provided.length === expected.length && timingSafeEqual(provided, expected);
+}
+
+async function receiveBootstrapAsset(request, relativePath) {
+  if (!bootstrapAssetSet.has(relativePath)) {
+    const error = new Error("This runtime asset is not on the allowed upload list.");
+    error.statusCode = 404;
+    throw error;
+  }
+  const contentLength = Number(request.headers["content-length"]);
+  const expectedDigest = String(request.headers["x-erip-sha256"] || "");
+  if (!Number.isSafeInteger(contentLength) || contentLength < 1 || contentLength > 2 * 1024 * 1024) {
+    const error = new Error("Asset size is invalid or exceeds the upload limit.");
+    error.statusCode = 413;
+    throw error;
+  }
+  if (!/^[a-f0-9]{64}$/i.test(expectedDigest)) {
+    const error = new Error("A SHA-256 digest is required for each asset.");
+    error.statusCode = 400;
+    throw error;
+  }
+
+  const chunks = [];
+  let size = 0;
+  for await (const chunk of request) {
+    size += chunk.length;
+    if (size > contentLength || size > 2 * 1024 * 1024) {
+      const error = new Error("Asset body is larger than its declared size.");
+      error.statusCode = 413;
+      throw error;
+    }
+    chunks.push(chunk);
+  }
+  const body = Buffer.concat(chunks);
+  if (body.length !== contentLength) {
+    const error = new Error("Asset body length did not match its declared size.");
+    error.statusCode = 400;
+    throw error;
+  }
+  const digest = createHash("sha256").update(body).digest("hex");
+  if (digest !== expectedDigest.toLowerCase()) {
+    const error = new Error("Asset checksum verification failed.");
+    error.statusCode = 400;
+    throw error;
+  }
+
+  if (!pool) {
+    const error = new Error("Runtime assets require the configured PostgreSQL database.");
+    error.statusCode = 503;
+    throw error;
+  }
+  await pool.query(
+    `INSERT INTO runtime_assets (path, content, sha256, byte_size)
+     VALUES ($1, $2, $3, $4)
+     ON CONFLICT (path) DO UPDATE SET content = EXCLUDED.content,
+       sha256 = EXCLUDED.sha256, byte_size = EXCLUDED.byte_size, updated_at = now()`,
+    [relativePath, body, digest, body.length],
+  );
+
+  const targetPath = resolveWithin(dataDir, relativePath);
+  if (!targetPath) {
+    const error = new Error("Asset path is invalid.");
+    error.statusCode = 400;
+    throw error;
+  }
+  await mkdir(dirname(targetPath), { recursive: true });
+  const temporaryPath = `${targetPath}.upload-${randomUUID()}`;
+  await writeFile(temporaryPath, body, { flag: "wx" });
+  await rename(temporaryPath, targetPath);
+  return { path: relativePath, size: body.length, sha256: digest };
+}
+
 let activeProfiles = 0;
 
 const server = createServer(async (request, response) => {
@@ -168,12 +250,54 @@ const server = createServer(async (request, response) => {
       response.end();
       return;
     }
+    const url = new URL(request.url || "/", "http://localhost");
+    if (request.method === "PUT" && url.pathname.startsWith("/internal/bootstrap/assets/")) {
+      if (!bootstrapRequestAuthorized(request)) {
+        sendJson(response, 401, { error: "Bootstrap authorization failed." });
+        return;
+      }
+      const stored = await pool?.query("SELECT count(*) AS count FROM runtime_assets WHERE path = ANY($1::text[])", [runtimeAssetPaths]);
+      if (Number(stored?.rows[0]?.count || 0) === runtimeAssetPaths.length) {
+        sendJson(response, 410, { error: "All runtime assets are already stored in PostgreSQL." });
+        return;
+      }
+      let relativePath;
+      try {
+        relativePath = decodeURIComponent(url.pathname.slice("/internal/bootstrap/assets/".length));
+        const result = await receiveBootstrapAsset(request, relativePath);
+        sendJson(response, 201, { status: "stored", ...result });
+      } catch (error) {
+        sendJson(response, error.statusCode || 500, {
+          error: error.statusCode ? error.message : "Runtime asset upload failed.",
+        });
+      }
+      return;
+    }
+
+    if (request.method === "POST" && url.pathname === "/internal/bootstrap/complete") {
+      if (!bootstrapRequestAuthorized(request)) {
+        sendJson(response, 401, { error: "Bootstrap authorization failed." });
+        return;
+      }
+      const stored = await pool?.query("SELECT path FROM runtime_assets WHERE path = ANY($1::text[])", [runtimeAssetPaths]);
+      const storedPaths = new Set(stored?.rows.map((row) => row.path) || []);
+      const missing = runtimeAssetPaths.filter((relativePath) => !storedPaths.has(relativePath));
+      if (missing.length) {
+        sendJson(response, 409, { error: "Some runtime assets are not yet stored in PostgreSQL.", missing });
+        return;
+      }
+      response.once("finish", () => {
+        setTimeout(() => process.exit(0), 250).unref();
+      });
+      sendJson(response, 202, { status: "accepted", message: "Runtime assets are saved in PostgreSQL; the API will restart and reload them." });
+      return;
+    }
+
     if (request.method !== "GET") {
       sendJson(response, 405, { error: "Method not allowed." });
       return;
     }
 
-    const url = new URL(request.url || "/", "http://localhost");
     const fileCatalog = catalog();
 
     if (url.pathname === "/api/health/live") {
@@ -190,7 +314,7 @@ const server = createServer(async (request, response) => {
           ? (pool ? "ready" : "ready_filesystem_only")
           : !fileCatalog ? "catalog_missing" : assets.status !== "ready" ? assets.status : database.status,
         service: "ERIP API",
-        storage: pool ? "PostgreSQL/PostGIS metadata with raster assets on disk" : "filesystem catalog; PostgreSQL/PostGIS is not configured",
+        storage: pool ? "PostgreSQL/PostGIS metadata and durable runtime assets; temporary raster files are restored on startup" : "filesystem catalog; PostgreSQL/PostGIS is not configured",
         database: isProduction ? { status: database.status } : database,
         assets: isProduction ? { status: assets.status } : assets,
         catalog: fileCatalog ? "available" : "run build_akure_screening_layers.py first",
@@ -295,14 +419,6 @@ server.keepAliveTimeout = 5000;
 
 async function start() {
   validateConfiguration();
-  if (isProduction) {
-    const dataCatalog = catalog();
-    const assets = assetReadiness(dataCatalog);
-    const database = await databaseReadiness();
-    if (!dataCatalog || assets.status !== "ready" || database.status !== "ready") {
-      throw new Error(`Production readiness checks failed (catalog=${Boolean(dataCatalog)}, assets=${assets.status}, database=${database.status}).`);
-    }
-  }
   await new Promise((resolveListen, rejectListen) => {
     server.once("error", rejectListen);
     server.listen(port, host, resolveListen);

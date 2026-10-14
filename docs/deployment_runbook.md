@@ -1,21 +1,20 @@
 # ERIP backend deployment and recovery runbook
 
-This is a provider-neutral deployment baseline. A hosting provider, domain, TLS endpoint, monitoring destination, and production secret store have not been selected. Do not publish the API until those decisions and the hosting acceptance checklist are complete.
+The selected preview hosts are Netlify for the frontend and Render Free for the API and PostGIS database. Follow [the Netlify and Render deployment guide](netlify-render-deployment.md) for deployment and runtime asset transfer. Render Free is a preview configuration: its API sleeps when idle and its database expires after 30 days without managed backups.
 
 ## Runtime shape
 
 - Node.js 22.20 or later runs `backend/server.mjs`.
-- PostgreSQL 18 with PostGIS 3.6 or a compatible supported version stores AOI, dataset, processing-run, and layer metadata.
+- Render PostgreSQL 18 with PostGIS stores AOI, dataset, processing-run, layer metadata, and the small generated runtime asset package.
 - Python runs `backend/location_profile.py`; install the root `requirements.txt` in the deployment environment.
-- Persist and mount `data/processed/akure-south/analysis` and `data/boundaries` at the `ERIP_DATA_DIR` location. The API reads these files; the database does not contain the rasters.
+- The API restores generated analysis files and the Akure South boundary into `/tmp/erip-runtime-data` from the `runtime_assets` table at startup. Render Free filesystem changes are temporary and may be lost when the service sleeps, restarts, or redeploys.
 - Put the API behind a TLS reverse proxy or a host platform that terminates TLS. Keep the API's security group/firewall limited to that proxy.
 
 ## Secrets and roles
 
-- Inject `DATABASE_URL` for the API as a least-privileged `erip_api` role. It needs `CONNECT`, schema `USAGE`, and `SELECT` on `aois`, `datasets`, `processing_runs`, and `layers`. It must not be a PostgreSQL superuser.
-- Inject `ERIP_MIGRATION_DATABASE_URL` only into the one-off migration/sync job. It needs privileges to create PostGIS and update ERIP metadata. Do not give this credential to the long-running API process.
-- Store both credentials in the host's secret manager. Do not commit `.env`, print connection strings in logs, or put secrets into command-line arguments.
-- Set `DATABASE_SSL=true`; optionally set `DATABASE_CA_CERT_PATH` when the managed database supplies a CA certificate. The driver verifies the TLS certificate.
+- Render injects the managed `erip_api` database credential as `ERIP_DB_ADMIN_URL` for startup migrations, PostGIS setup, metadata synchronization, and runtime asset bootstrap. Render's credential is not a PostgreSQL superuser, but it owns the ERIP database objects and is also used by the API in this free preview.
+- A durable production deployment should use separate migration and runtime credentials, with the API role restricted to metadata reads and the token-protected runtime asset table. Do not commit `.env`, print connection strings in logs, or put secrets into command-line arguments.
+- Set `DATABASE_SSL=true`. Render's internal database TLS uses a self-signed certificate, so the Render service config uses `DATABASE_SSL_REJECT_UNAUTHORIZED=false` while keeping the connection encrypted on Render's private network. For other providers, keep certificate verification enabled or configure their CA certificate.
 - The local helper `npm run db:provision-api-role` creates a random local `erip_api` password and writes it only to the ignored `backend/.env`; never run that local helper against a production database.
 
 ## Environment configuration
@@ -26,17 +25,17 @@ Use `backend/deploy/production.env.example` as a checklist, not as a secret file
 - `HOST=0.0.0.0` and the platform-provided `PORT`
 - `CORS_ORIGINS` as comma-separated exact HTTPS frontend origins
 - `DATABASE_URL`, `DATABASE_SSL=true`, and optional CA file path
-- `ERIP_DATA_DIR` as the mounted data volume and `ERIP_PYTHON` as the deployment Python executable
+- `ERIP_DATA_DIR` as the temporary runtime directory and `ERIP_PYTHON` as the deployment Python executable
 - `PROFILE_MAX_CONCURRENCY` within 1–32
 
-Production startup fails closed if the database, PostGIS, migration/seed, assets, TLS database setting, or exact HTTPS CORS configuration is not ready. `/api/health/live` is process liveness; `/api/health` is readiness. The API emits JSON request logs with request ID, method, path (no query parameters), status, and duration. Configure the platform to restart on failure and retain logs outside the process.
+Production validates the database, TLS, data-directory, and exact HTTPS CORS configuration at startup. `/api/health/live` is process liveness; `/api/health` is readiness and stays non-ready until PostGIS, metadata, and runtime assets are installed. The Render health check uses liveness so the one-time runtime upload can run before readiness. The API emits JSON request logs with request ID, method, path (no query parameters), status, and duration. Configure the platform to restart on failure and retain logs outside the process.
 
-## Clean-checkout deployment sequence
+## Durable-host deployment sequence (future production configuration)
 
 1. Clone the ERIP repository and confirm Git credentials/remote access outside the server process.
 2. Install Node.js 22.20+, Python 3, GDAL prerequisites required by Rasterio, and PostgreSQL client tools. Run `npm ci` in `backend`; install the root Python requirements in a virtual environment.
 3. Provision PostgreSQL/PostGIS and an empty ERIP database. Install the required PostGIS extension as an administrator.
-4. Copy the runtime asset directories into the persistent data volume and set `ERIP_DATA_DIR`. Keep raw source datasets in a separate archival tier; the runtime backup below does not include them.
+4. Copy the runtime asset directories into the persistent data volume and set `ERIP_DATA_DIR`. This is for a future durable host; the current Render Free setup stores the runtime package in its database. Keep raw source datasets in a separate archival tier; the runtime backup below does not include them.
 5. Inject the temporary migration URL and run `npm run db:sync` in a one-off migration job. This applies unapplied numbered SQL migrations and synchronizes the AOI and catalog metadata.
 6. Create or verify the read-only `erip_api` role and its table grants. Inject only its `DATABASE_URL` into the API service.
 7. Start the API with the process manager. On a Linux/systemd host, adapt `backend/deploy/erip-api.service.example`; on a managed platform, use its equivalent restart policy and secret/environment settings.
@@ -54,7 +53,7 @@ npm run dev -- --host 127.0.0.1
 
 Vite proxies `/api` to `ERIP_API_PROXY_TARGET`, which defaults to `http://127.0.0.1:8791`. The frontend's `VITE_ERIP_API_URL` is empty for same-origin API paths and should only be set to the deployed API origin when the production frontend is hosted on a different origin. In that case, configure that exact HTTPS origin in the backend's `CORS_ORIGINS` and manage any map-provider key through the hosting platform's frontend environment/secrets configuration.
 
-The API reads rasters from the mounted volume. Restoring the PostgreSQL dump without restoring the corresponding runtime asset archive leaves the API unready. `VITE_MAPTILER_API_KEY` is embedded in browser-delivered assets at build time; treat it as a public, domain-restricted key, not a secret. Configure allowed referrers/domains, permitted APIs, and quota limits with the map provider.
+The API reads temporary raster files restored from `runtime_assets`. `VITE_MAPTILER_API_KEY` is embedded in browser-delivered assets at build time; treat it as a public, domain-restricted key, not a secret. Configure allowed referrers/domains, permitted APIs, and quota limits with the map provider.
 
 ## Backup
 
@@ -92,9 +91,9 @@ The asset restore overwrites generated analysis and boundary files in the select
 
 ## Current limitations and launch gates
 
-- The hosting provider, domain, TLS termination, persistent-volume product, monitoring, and production secret manager remain undecided.
+- Render Free's API sleeps after 15 idle minutes; Free Postgres has no managed backups and expires after 30 days. Set the exact Netlify origin in `CORS_ORIGINS`, restrict the MapTiler key to the deployed domain, remove the bootstrap token after the first successful asset transfer, and export the database before its expiry if data must be retained.
 - Production authentication/access policy, rate controls at the edge, resource sizing, cost limits, backup retention, restore cadence, and independent recovery evidence need acceptance review.
 - Confirm the hosting platform serves the frontend's SPA fallback for direct route loads and serves fingerprinted build assets with appropriate caching. Restrict the browser-visible map key to production and approved development origins.
 - The layer methods are relative, unvalidated screening; point profiles are not flood probability, depth, extent, forecast, or warnings.
 - Local frontend and backend integration is implemented in this repository. Confirm the live frontend/API release and their environment settings against this runbook before the next production release.
-- Confirm a clean-checkout build, production API readiness, and persistent asset/database restoration in the selected hosting environment before calling deployment ready.
+- Confirm a clean-checkout build, API readiness, and asset restoration in the preview environment. Do not call the free preview production-ready until its persistence, backups, and availability limitations are addressed.

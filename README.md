@@ -39,6 +39,8 @@ Keep UI state, server state, domain logic, geospatial processing and external da
 
 This GitHub repository is the ERIP monorepo. The React/Vite frontend remains at the repository root to preserve the initial commit; `backend/` contains the Node.js/PostGIS API; `pipeline/` contains Python geospatial preparation and screening scripts; `data/` contains the source register and README. Raster inputs, generated outputs, archives, backups, virtual environments, and local `.env` files are excluded from Git. Keep authoritative data in a local or hosted data volume and set `ERIP_DATA_DIR` to that directory.
 
+The current preview target is Netlify for the frontend and Render Free for the API and PostGIS database. The API sleeps when idle, and its Free Postgres database expires after 30 days without managed backups, so this setup is not production-ready. See [the Netlify and Render deployment guide](docs/netlify-render-deployment.md) and [the recovery runbook](docs/deployment_runbook.md).
+
 ## Local development
 
 1. Configure PostgreSQL/PostGIS and copy `backend/.env.example` to the ignored `backend/.env`; set the local API and migration database URLs and `ERIP_DATA_DIR`.

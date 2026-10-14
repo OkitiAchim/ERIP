@@ -9,7 +9,7 @@ export function createPool(connectionString = process.env.DATABASE_URL, applicat
     connectionString,
     ssl: process.env.DATABASE_SSL === "true"
       ? {
-          rejectUnauthorized: true,
+          rejectUnauthorized: process.env.DATABASE_SSL_REJECT_UNAUTHORIZED !== "false",
           ...(process.env.DATABASE_CA_CERT_PATH
             ? { ca: readFileSync(process.env.DATABASE_CA_CERT_PATH, "utf8") }
             : {}),
@@ -24,7 +24,7 @@ export function createPool(connectionString = process.env.DATABASE_URL, applicat
   });
 }
 
-export const pool = createPool();
+export const pool = process.env.ERIP_DB_DISABLE_DEFAULT_POOL === "true" ? null : createPool();
 
 if (pool) {
   pool.on("error", (error) => {

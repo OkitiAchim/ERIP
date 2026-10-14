@@ -1,0 +1,40 @@
+services:
+  - type: web
+    name: erip-api
+    runtime: docker
+    region: frankfurt
+    plan: free
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    autoDeployTrigger: commit
+    healthCheckPath: /api/health/live
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: ERIP_DATA_DIR
+        value: /tmp/erip-runtime-data
+      - key: ERIP_PYTHON
+        value: /opt/erip-venv/bin/python3
+      - key: PROFILE_MAX_CONCURRENCY
+        value: "2"
+      - key: ERIP_DB_ADMIN_URL
+        fromDatabase:
+          name: erip-postgres
+          property: connectionString
+      - key: DATABASE_SSL
+        value: "true"
+      - key: DATABASE_SSL_REJECT_UNAUTHORIZED
+        value: "false"
+      - key: ERIP_BOOTSTRAP_TOKEN
+        generateValue: true
+      - key: CORS_ORIGINS
+        sync: false
+
+databases:
+  - name: erip-postgres
+    databaseName: erip
+    user: erip_api
+    region: frankfurt
+    plan: free
+    postgresMajorVersion: "18"
+    ipAllowList: []
