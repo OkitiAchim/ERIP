@@ -200,11 +200,15 @@ def rainfall_mean_annual(geometry: dict) -> tuple[Path, dict]:
     if [p.name for p in files] != expected:
         raise ValueError("The 1991-2020 CHIRPS monthly series is incomplete or out of sequence")
     with rasterio.open(files[0]) as src:
-        cropped, transform = rasterio.mask.mask(src, [geometry], crop=True, filled=False)
+        rainfall_geometry = transform_geom("EPSG:4326", str(src.crs), geometry)
+        cropped, transform = rasterio.mask.mask(src, [rainfall_geometry], crop=True, filled=False)
         shape = cropped.shape[1:]
         row, col = src.index(transform.c, transform.f)
         window = Window(col, row, shape[1], shape[0])
         profile = src.profile.copy()
+        inside_aoi = geometry_mask(
+            [rainfall_geometry], out_shape=shape, transform=transform, invert=True,
+        )
     total = np.zeros(shape, dtype=np.float64)
     count = np.zeros(shape, dtype=np.uint16)
     for path in files:
@@ -217,7 +221,8 @@ def rainfall_mean_annual(geometry: dict) -> tuple[Path, dict]:
             count[valid] += 1
     nodata = -9999.0
     annual = np.full(shape, nodata, dtype=np.float32)
-    full = count == 360
+    # crop=True trims to the AOI's rectangular bounds; mask the actual polygon too.
+    full = (count == 360) & inside_aoi
     annual[full] = (total[full] / 30.0).astype(np.float32)
     path = OUT / "rainfall_mean_annual_mm_1991_2020.tif"
     profile.update(driver="GTiff", height=shape[0], width=shape[1], count=1, dtype="float32", crs="EPSG:4326", transform=transform, nodata=nodata, compress="DEFLATE")

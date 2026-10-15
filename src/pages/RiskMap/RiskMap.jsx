@@ -17,7 +17,7 @@ const layerStatus = {
   slope: { label: "Terrain slope", note: "Derived from SRTM terrain; not flood depth." },
   "built-up": { label: "Built-up runoff proxy", note: "2021 land-cover fraction; not measured imperviousness." },
   population: { label: "Population estimate · 2020", note: "Modeled exposure estimate, not a current census." },
-  rainfall: { label: "Historical rainfall · 1991–2020", note: "Monthly climate context, not event rainfall or a storm forecast." },
+  rainfall: { label: "Historical rainfall · 1991–2020", note: "Mean annual rainfall on the native ~5 km CHIRPS grid; not event rainfall or a storm forecast." },
   buildings: { label: "OSM buildings", note: "Building coverage and extraction date are not confirmed." },
 };
 
@@ -53,7 +53,7 @@ function LayerCatalogPanel({ catalogQuery, availableLayers, activeLayers, toggle
       <div className="my-4 border-t border-white/[0.06]" />
       <p className="text-[10px] uppercase tracking-wider text-neutral-600">Legend</p>
       {availableLayers.filter((layer) => activeLayers.includes(layer.id)).map((layer) => <div key={layer.id} className="mt-2 space-y-1 text-[10px] text-neutral-400"><p className="text-neutral-300">{layer.title}</p>{(layer.legend || []).map((entry) => <div key={entry.label} className="flex items-center gap-2"><span className="size-2 rounded-full" style={{ backgroundColor: entry.color }} />{entry.label}</div>)}</div>)}
-      <p className="mt-4 text-[10px] leading-4 text-neutral-600">Monthly rainfall is shown at its native ~5 km grid. <MethodologyTooltip>The susceptibility layer is relative and has not been validated with flood-event observations.</MethodologyTooltip></p>
+      <p className="mt-4 text-[10px] leading-4 text-neutral-600">Mean annual rainfall for 1991–2020 is shown on the native ~5 km CHIRPS grid and clipped to the study area. <MethodologyTooltip>The susceptibility layer is relative and has not been validated with flood-event observations.</MethodologyTooltip></p>
       {catalogQuery.data?.weight_sensitivity && <p className="mt-2 text-[10px] leading-4 text-neutral-600">Upper-tertile overlap in the weight sensitivity runs: {catalogQuery.data.weight_sensitivity.upper_tertile_jaccard_min.toFixed(2)}–{catalogQuery.data.weight_sensitivity.upper_tertile_jaccard_max.toFixed(2)}.</p>}
     </>
   );

@@ -74,8 +74,21 @@ async function prepareApiRuntime() {
 
   const catalogPath = resolve(dataDir, "processed", "akure-south", "analysis", "layer_catalog.json");
   const boundaryPath = resolve(dataDir, "boundaries", "akure-south-boundary.geojson");
-  if (existsSync(catalogPath) && existsSync(boundaryPath)) {
+  if (missingAssets.length === 0 && existsSync(catalogPath) && existsSync(boundaryPath)) {
     await runScript("sync_catalog.mjs");
+    const maskScript = resolve(backendDir, "scripts", "mask_rainfall_preview.py");
+    const { stdout, stderr } = await execFileAsync(
+      process.env.ERIP_PYTHON || "python3",
+      [maskScript],
+      {
+        cwd: resolve(backendDir, ".."),
+        env: migrationEnvironment,
+        windowsHide: true,
+        maxBuffer: 1024 * 1024,
+      },
+    );
+    if (stdout.trim()) process.stdout.write(stdout);
+    if (stderr.trim()) process.stderr.write(stderr);
   } else {
     console.log("Runtime assets are not installed yet; waiting for the one-time asset bootstrap.");
   }
