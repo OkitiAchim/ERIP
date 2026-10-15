@@ -230,7 +230,7 @@ export default function RiskMap() {
       if (!instance.getSource(sourceId) && !activeLayers.includes(layer.id)) continue;
       if (!instance.getSource(sourceId)) instance.addSource(sourceId, { type: "image", url: imageUrl, coordinates: layer.image_bounds });
       if (!instance.getLayer(layerId)) {
-        instance.addLayer({ id: layerId, type: "raster", source: sourceId, paint: { "raster-opacity": layer.id === "rainfall" ? 0.90 : 0.78, "raster-resampling": "nearest" }, layout: { visibility: "none" } }, "akure-south-outline");
+        instance.addLayer({ id: layerId, type: "raster", source: sourceId, paint: { "raster-opacity": layer.id === "rainfall" ? 0.98 : 0.78, "raster-resampling": "nearest" }, layout: { visibility: "none" } }, "akure-south-outline");
       }
       instance.setLayoutProperty(layerId, "visibility", activeLayers.includes(layer.id) ? "visible" : "none");
     }

@@ -258,10 +258,11 @@ def preview(path: Path, output: Path, kind: str, layer: dict, clip_geometry: dic
         rgba[:, :, 0][valid] = 167; rgba[:, :, 1][valid] = 139; rgba[:, :, 2][valid] = 250; rgba[:, :, 3][valid] = (35 + t * 185).astype(np.uint8)
     elif kind == "rainfall":
         t = np.clip(values / max(float(np.nanpercentile(values, 98)), 1), 0, 1)
-        colors = np.array([[2, 132, 199], [14, 165, 233], [186, 230, 253]])
+        # Use a bright cyan-to-ice palette that reads clearly over the dark basemap.
+        colors = np.array([[0, 229, 255], [56, 189, 248], [240, 249, 255]])
         knots = np.array([0.0, 0.5, 1.0])
         for channel in range(3): rgba[:, :, channel][valid] = np.interp(t, knots, colors[:, channel]).astype(np.uint8)
-        rgba[:, :, 3][valid] = 225
+        rgba[:, :, 3][valid] = 255
     elif kind == "slope":
         t = np.clip(values / max(float(np.nanpercentile(values, 98)), 1), 0, 1)
         rgba[:, :, 0][valid] = 251; rgba[:, :, 1][valid] = 146; rgba[:, :, 2][valid] = 60; rgba[:, :, 3][valid] = (35 + t * 170).astype(np.uint8)

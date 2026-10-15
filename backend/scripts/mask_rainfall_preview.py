@@ -86,15 +86,15 @@ def main() -> None:
     alpha = pixels[alpha_band - 1]
     visible = alpha > 0
     visible_alpha = alpha[visible].astype(np.float32)
-    if visible_alpha.size and visible_alpha.max() < 225:
-        # Restyle the previously cached, low-opacity cyan preview using its old alpha ramp.
+    if visible_alpha.size and visible_alpha.max() < 255:
+        # Restyle cached low-opacity previews using the high-contrast rainfall ramp.
         spread = float(visible_alpha.max() - visible_alpha.min())
         intensity = (visible_alpha - visible_alpha.min()) / spread if spread else np.zeros_like(visible_alpha)
         knots = np.array([0.0, 0.5, 1.0])
-        colors = np.array([[2, 132, 199], [14, 165, 233], [186, 230, 253]])
+        colors = np.array([[0, 229, 255], [56, 189, 248], [240, 249, 255]])
         for channel in range(3):
             pixels[channel, visible] = np.interp(intensity, knots, colors[:, channel]).astype(np.uint8)
-    alpha[visible] = 225
+    alpha[visible] = 255
     profile.update(width=width, height=height)
 
     with rasterio.open(preview_path, "w", **profile) as destination:
