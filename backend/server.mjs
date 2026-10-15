@@ -362,7 +362,7 @@ const server = createServer(async (request, response) => {
         return;
       }
       const imagePath = resolveWithin(resolve(analysisDir, "previews"), layer.preview);
-      streamFile(imagePath, "image/png", "public, max-age=3600", response, requestId);
+      streamFile(imagePath, "image/png", "public, max-age=300", response, requestId);
       return;
     }
 
