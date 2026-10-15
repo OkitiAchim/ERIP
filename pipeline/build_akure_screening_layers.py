@@ -18,7 +18,7 @@ import rasterio.mask
 import rasterio.windows
 from PIL import Image
 from rasterio.features import MergeAlg, geometry_mask, rasterize
-from rasterio.transform import array_bounds, from_origin
+from rasterio.transform import Affine, array_bounds, from_origin
 from rasterio.windows import Window
 from rasterio.warp import calculate_default_transform, reproject, Resampling, transform_geom
 from project_paths import DATA_ROOT
@@ -235,7 +235,7 @@ def rainfall_mean_annual(geometry: dict) -> tuple[Path, dict]:
     return path, rain_grid
 
 
-def preview(path: Path, output: Path, kind: str, layer: dict) -> list[list[float]]:
+def preview(path: Path, output: Path, kind: str, layer: dict, clip_geometry: dict | None = None) -> list[list[float]]:
     with rasterio.open(path) as src:
         wgs_transform, width, height = calculate_default_transform(src.crs, "EPSG:4326", src.width, src.height, *src.bounds)
         array = np.full((height, width), FLOAT_NODATA, dtype=np.float32)
@@ -267,9 +267,20 @@ def preview(path: Path, output: Path, kind: str, layer: dict) -> list[list[float
         rgba[:, :, 0][valid] = 251; rgba[:, :, 1][valid] = 113; rgba[:, :, 2][valid] = 133; rgba[:, :, 3][valid] = (35 + t * 190).astype(np.uint8)
     else:
         t = np.clip(values, 0, 1); rgba[:, :, 0][valid] = 59; rgba[:, :, 1][valid] = 130; rgba[:, :, 2][valid] = 246; rgba[:, :, 3][valid] = (35 + t * 195).astype(np.uint8)
+    preview_transform = wgs_transform
+    if kind == "rainfall" and clip_geometry is not None:
+        # Keep native CHIRPS color cells while supersampling only the polygon edge mask.
+        clip_scale = 32
+        rgba = np.repeat(np.repeat(rgba, clip_scale, axis=0), clip_scale, axis=1)
+        preview_transform = wgs_transform * Affine.scale(1 / clip_scale, 1 / clip_scale)
+        height, width = rgba.shape[:2]
+        inside_aoi = geometry_mask(
+            [clip_geometry], out_shape=(height, width), transform=preview_transform, invert=True,
+        )
+        rgba[:, :, 3][~inside_aoi] = 0
     output.parent.mkdir(parents=True, exist_ok=True)
     Image.fromarray(rgba, "RGBA").save(output, optimize=True)
-    left, bottom, right, top = array_bounds(height, width, wgs_transform)
+    left, bottom, right, top = array_bounds(height, width, preview_transform)
     return [[left, top], [right, top], [right, bottom], [left, bottom]]
 
 
@@ -341,7 +352,10 @@ def main() -> None:
     ]
     for layer in definitions:
         path = rainfall_path if layer["id"] == "rainfall" else OUT / layer["path"]
-        image_bounds = preview(path, PREVIEWS / layer["preview"], layer["kind"], layer)
+        image_bounds = preview(
+            path, PREVIEWS / layer["preview"], layer["kind"], layer,
+            clip_geometry=aoi if layer["id"] == "rainfall" else None,
+        )
         layer["image_url"] = f"/api/layers/{layer['id']}/image"
         layer["image_bounds"] = image_bounds
         layer["available"] = True

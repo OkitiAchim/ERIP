@@ -5,6 +5,7 @@ import json
 import os
 from pathlib import Path
 
+import numpy as np
 import rasterio
 from rasterio.enums import ColorInterp
 from rasterio.features import geometry_mask
@@ -44,6 +45,7 @@ def main() -> None:
 
     with rasterio.open(RAINFALL_RASTER_PATH, "r+") as rainfall:
         values = rainfall.read(1)
+        raster_width, raster_height = rainfall.width, rainfall.height
         raster_inside = geometry_mask(
             [geometry],
             out_shape=(rainfall.height, rainfall.width),
@@ -68,6 +70,12 @@ def main() -> None:
         profile = source.profile.copy()
         colorinterp = source.colorinterp
 
+    if width < raster_width * 8 and height < raster_height * 8:
+        # Enlarge only the alpha mask grid; nearest-neighbor repeats source cells unchanged.
+        clip_scale = 32
+        pixels = np.repeat(np.repeat(pixels, clip_scale, axis=1), clip_scale, axis=2)
+        width *= clip_scale
+        height *= clip_scale
     inside = geometry_mask(
         [geometry],
         out_shape=(height, width),
@@ -75,6 +83,7 @@ def main() -> None:
         invert=True,
     )
     pixels[alpha_band - 1, ~inside] = 0
+    profile.update(width=width, height=height)
 
     with rasterio.open(preview_path, "w", **profile) as destination:
         destination.write(pixels)
