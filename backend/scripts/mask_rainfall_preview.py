@@ -9,7 +9,7 @@ import numpy as np
 import rasterio
 from rasterio.enums import ColorInterp
 from rasterio.features import geometry_mask
-from rasterio.transform import from_bounds
+from rasterio.transform import Affine, from_bounds
 
 
 DATA_ROOT = Path(os.environ.get("ERIP_DATA_DIR", "")).resolve()
@@ -76,6 +76,8 @@ def main() -> None:
         pixels = np.repeat(np.repeat(pixels, clip_scale, axis=1), clip_scale, axis=2)
         width *= clip_scale
         height *= clip_scale
+        # Keep the enlarged mask pixels aligned to the same geographic extent.
+        transform = transform * Affine.scale(1 / clip_scale, 1 / clip_scale)
     inside = geometry_mask(
         [geometry],
         out_shape=(height, width),
@@ -103,7 +105,8 @@ def main() -> None:
 
     print(
         f"Masked {int((~raster_inside).sum())} rainfall grid cells and "
-        f"{int((~inside).sum())} preview pixels outside the Akure South boundary."
+        f"{int((~inside).sum())} preview pixels outside the Akure South boundary; "
+        f"retained {int(visible.sum())} visible pixels inside it."
     )
 
 
