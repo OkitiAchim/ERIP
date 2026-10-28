@@ -31,31 +31,31 @@ Added an accessible chat entry point and responsive conversation panel to the ex
 
 **Acceptance:** implementation reviewed for mobile and desktop layout, loading/error states, source display, Escape/keyboard controls, server-side point sampling, and a clear provider-unavailable state. Build and lint checks are recorded in the release section below.
 
-### Stage 4 — Acceptance, provider setup, and deployment (approved; release in progress)
+### Stage 4 — Acceptance, provider setup, and deployment (completed)
 
-The selected provider is Cloudflare Workers AI Free. Its endpoint is OpenAI-compatible and fits the existing backend adapter. The pilot model is `@cf/zai-org/glm-4.7-flash`, currently listed by Cloudflare as available on Workers Free; the free quota is 10,000 Neurons per day and requests fail when the Free allocation is exhausted. Cloudflare states that standard inference prompts are not retained after processing and are not used to train models; the model itself is supplied by a third party and has its own license terms. The ERIP cap is reduced to 5 provider calls per process per ten-minute window. Reference: [Workers AI pricing](https://developers.cloudflare.com/workers-ai/platform/pricing/), [Chat Completions API](https://developers.cloudflare.com/workers-ai/configuration/open-ai-compatibility/), and [data usage](https://developers.cloudflare.com/workers-ai/platform/data-usage/).
+The selected provider is Cloudflare Workers AI Free. Its endpoint is OpenAI-compatible and fits the existing backend adapter. The pilot model is `@cf/zai-org/glm-4.7-flash`, listed by Cloudflare as available on Workers Free; the free quota is 10,000 Neurons per day and requests fail when the Free allocation is exhausted. Cloudflare states that standard inference prompts are not retained after processing and are not used to train models; the model itself is supplied by a third party and has its own license terms. The ERIP cap is reduced to 5 provider calls per process per ten-minute window. Reference: [Workers AI pricing](https://developers.cloudflare.com/workers-ai/platform/pricing/), [Chat Completions API](https://developers.cloudflare.com/workers-ai/configuration/open-ai-compatibility/), and [data usage](https://developers.cloudflare.com/workers-ai/platform/data-usage/).
 
 **Stage 4.1 — Provider and policy review (complete):** selected Cloudflare Workers AI Free, reviewed its free allowance, model eligibility, API compatibility, and data-usage terms.
 
-**Stage 4.2 — Configuration and acceptance (local preparation complete; live check blocked):** deployment templates now use the Cloudflare endpoint/model and low request cap. A real provider call still requires the Cloudflare account ID and a scoped Workers AI Read API token; the dashboard currently requires sign-in. Mock/local checks can validate the adapter contract but do not substitute for a real provider response.
+**Stage 4.2 — Configuration and live provider acceptance (complete):** configured the Cloudflare endpoint and model in Render, with the API token stored only as a Render secret. Live model generation succeeded after disabling GLM reasoning output and using `max_completion_tokens`; the provider timeout is 30 seconds. The per-process request cap remains five calls per ten-minute window.
 
-**Stage 4.3 — Render and Netlify configuration (pending):** after stage 4.2 succeeds against Cloudflare, add the endpoint/model/token to Render, confirm the API URL and exact CORS origin, and configure the Netlify frontend API URL if missing.
+**Stage 4.3 — Render and Netlify deployment (complete):** Render is connected to `https://erip-api.onrender.com`; Netlify uses that API origin and the backend allows the deployed Netlify origin. Commit `57674a15f25e705f24286dfcd977f454dd91f93e` is live on Render and published on Netlify.
 
-**Stage 4.4 — Deploy and live acceptance (pending):** deploy both services and verify the live chat, source references, map profile context, screening caveats, error handling, and mobile behavior.
+**Stage 4.4 — Live acceptance (complete):** verified the production assistant against ERIP study-area records, an out-of-scope question, and a selected map location. The map-context response returned the sampled value at `7.26607, 5.18578` (0.893, upper relative), displayed supporting sources, and repeated the limits: the index is not flood probability, depth, extent, timing, or a warning. Render recorded the live assistant request as HTTP 200 in 7.17 seconds. A desktop browser flow was verified; no separate real-device mobile assistant acceptance run was performed.
 
-**Release gate:** production secrets are stored only in Render; the live endpoint and UI return grounded answers with citations and preserve ERIP's screening caveats. No Cloudflare API token or account ID is available in this session, so no real provider response or deploy has been made.
-
+**Release gate: passed.** Provider credentials remain in Render; the live endpoint and interface return sourced, project-grounded answers and preserve screening caveats. The assistant is operational on the configured free tiers, subject to their quotas, availability, and cold-start behavior.
 ## Current implementation limits
 
-The responsive chat, backend retrieval, and server-side map sampling are implemented. Until an operator configures a compatible provider URL, model, and API key in the backend environment, questions needing model generation return a clear service-unavailable response. The Netlify frontend build also needs `VITE_ERIP_API_URL` set to the Render API origin, while Render `CORS_ORIGINS` must include the deployed frontend origin.
-
+The assistant is live on Cloudflare Workers AI Free, with a five-call-per-process cap in each ten-minute window. Render's free instance can spin down after inactivity, adding 50 seconds or more before the next request. Cloudflare's daily free allocation is 10,000 Neurons; reaching the allocation can make provider-backed answers unavailable until the quota resets. The assistant uses tracked ERIP records, the runtime layer catalog when present, and server-sampled map profiles. Its geographic evidence remains limited to the current Akure South study area. Screening outputs remain relative and unvalidated against an independent flood-event inventory; the assistant cannot turn them into a flood forecast or probability.
 ## Verification snapshot — 28 October 2026
 
-- Backend `npm run check`: passed.
-- Frontend `npm run build`: passed; Vite reports the existing large MapLibre/RiskMap chunk advisory.
-- Frontend `npm run lint`: passed after fixing browser/Node global references and the map-context hook dependency.
-- Mock-provider endpoint acceptance passed for source-backed replies, out-of-scope refusal, provider failures, request caps, oversized messages, and CORS preflight. This does not validate a real model's answer quality.
-- Local runtime rasters are absent, so an actual point-profile sample was not testable here. The route uses the same sampler as the existing map-profile API.
-- This turn's `npm run check` (backend), `npm run lint`, and `npm run build` passed. The build retains the existing large MapLibre/RiskMap chunk advisory.
-- A local API-to-mock-provider acceptance run passed for a source-grounded answer, source references, out-of-scope refusal without a provider call, the Cloudflare model ID, and the five-call cap. It does not establish real Cloudflare connectivity or model quality.
-- Provider-backed live answer checks and deployment remain pending Cloudflare account access, a scoped Workers AI Read token, and Render/Netlify dashboard configuration.
+- Backend `npm run check`: passed after the provider response handling fix.
+- Frontend `npm run build` and `npm run lint`: passed in the implementation work; the build retains the existing large MapLibre/RiskMap chunk advisory.
+- Mock-provider endpoint acceptance passed for source-backed replies, source references, out-of-scope refusal without a provider call, provider failures, request caps, oversized messages, and CORS preflight.
+- Live Cloudflare-backed answer to a study-area question returned ERIP's current Akure South scope.
+- An out-of-scope question returned the deterministic scope refusal without requiring model generation.
+- Live map-context answer used the selected location profile at `7.26607, 5.18578`, reported the sampled susceptibility value and its interpretation limits, and included source records. Render logged the request as HTTP 200 (7,171.5 ms).
+- Cloudflare GLM-4.7-Flash initially returned no usable final text because reasoning output consumed the completion allowance. The deployed fix uses `max_completion_tokens`, sets `chat_template_kwargs.enable_thinking=false`, and allows 30 seconds for provider responses.
+- Render reports the backend deployment as Live; Netlify reports the same source commit as Published.
+- The live map test used existing ERIP runtime profile values; it does not validate the susceptibility method against observed flood events or expand coverage beyond Akure South.
+
