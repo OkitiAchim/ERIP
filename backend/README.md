@@ -12,6 +12,7 @@ The backend is a Node.js HTTP API. PostgreSQL/PostGIS stores AOI and layer metad
 - `scripts/backup.ps1` and `scripts/restore.ps1` — database and generated-runtime-asset backup/recovery helpers.
 - `deploy/` — production environment template, API role grants, and systemd process-manager example.
 - `location_profile.py` — samples analysis rasters for an in-AOI map coordinate.
+- `assistant/knowledge.mjs` and `assistant/chat.mjs` — retrieve answers from tracked ERIP documentation, the source register, and the runtime layer catalog; call a configured compatible language-model endpoint without giving it database or filesystem access.
 - `.env.example` — safe local configuration template. `deploy/production.env.example` is a production checklist, not a secret file.
 
 ## Local operation
@@ -45,5 +46,10 @@ The local configuration binds to `127.0.0.1:8791`. Production requires `NODE_ENV
 - `GET /api/boundary` — Akure South boundary GeoJSON.
 - `GET /api/layers/:id/image` — generated PNG layer preview.
 - `GET /api/location-profile?lng=5.2&lat=7.25` — samples relative susceptibility and supporting raster evidence.
+- `POST /api/assistant/chat` — accepts `{"message":"...","history":[{"role":"user|assistant","content":"..."}],"context":{"layerId":"...","location":{"lng":5.2,"lat":7.25}}}` and returns a grounded answer with source references. The browser may send the selected layer and map coordinates; the backend samples the approved raster profile itself and does not trust client-supplied raster values. Questions without matching evidence receive a fixed scope/data-gap response without a model call.
 
 Location profiles are point samples on the analysis grid. They do not identify individual buildings or estimate flood depth, probability, inundation extent, forecasts, or warnings. Raster assets remain on disk; they are not PostGIS raster columns.
+
+The assistant route accepts messages up to 1,200 characters and limits requests to 5 per running API process per ten-minute window by default (configurable up to 60). It permits at most two concurrent provider calls. The cap is process-local, so production-wide abuse/cost controls still require provider-side limits or shared rate limiting. The selected pilot provider is Cloudflare Workers AI Free, using `https://api.cloudflare.com/client/v4/accounts/{account_id}/ai/v1/chat/completions` and the currently Free-eligible `@cf/zai-org/glm-4.7-flash` model. Provider URL, model, and key are backend settings: `ERIP_ASSISTANT_CHAT_COMPLETIONS_URL`, `ERIP_ASSISTANT_MODEL`, and `ERIP_ASSISTANT_API_KEY`. Use a Cloudflare API token with only Account > Workers AI > Read permission. Never put the key in a `VITE_*` variable. If those settings are absent, the endpoint returns `ASSISTANT_NOT_CONFIGURED` for questions that need model generation. The assistant does not open arbitrary raster files or execute SQL; map-cell evidence is sampled only through the existing location-profile service. Cloudflare's free allowance is 10,000 Neurons per day; exceeding it on the Free plan returns an error rather than continuing as a paid request. Monitor actual usage before widening the ERIP request cap.
+
+See [the staged implementation and review](../docs/assistant-implementation-plan.md) for scope, acceptance criteria, and remaining work.

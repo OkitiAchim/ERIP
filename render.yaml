@@ -29,6 +29,16 @@ services:
         generateValue: true
       - key: CORS_ORIGINS
         sync: false
+      # For an existing Render service, add these values in the service dashboard.
+      # Render only prompts for sync:false values during initial Blueprint creation.
+      - key: ERIP_ASSISTANT_CHAT_COMPLETIONS_URL
+        sync: false
+      - key: ERIP_ASSISTANT_MODEL
+        sync: false
+      - key: ERIP_ASSISTANT_API_KEY
+        sync: false
+      - key: ERIP_ASSISTANT_REQUESTS_PER_10_MIN
+        value: "5"
 
 databases:
   - name: erip-postgres

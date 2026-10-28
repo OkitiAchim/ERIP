@@ -49,6 +49,7 @@ The current preview target is Netlify for the frontend and Render Free for the A
 4. For Python processing, create a virtual environment, install `requirements.txt`, set `ERIP_DATA_DIR`, then run the desired script in `pipeline/`.
 
 See [backend setup](backend/README.md), [deployment runbook](docs/deployment_runbook.md), and [data notes](data/README.md) for details.
+The responsive project-grounded assistant and server-side map-profile context are implemented. Provider-backed answers remain gated on selecting a provider and adding its backend-only settings in Render; see the [assistant implementation and release plan](docs/assistant-implementation-plan.md).
 
 ## Four-week schedule
 

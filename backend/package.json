@@ -7,7 +7,7 @@
   },
   "scripts": {
     "start": "node --env-file-if-exists=.env server.mjs",
-    "check": "node --check server.mjs && node --check start.mjs && node --check runtime-assets.mjs && node --check db.mjs && node --check sync_catalog.mjs && node --check scripts/apply-migrations.mjs && node --check scripts/provision-api-role.mjs && node --check scripts/upload-render-runtime-assets.mjs",
+    "check": "node --check server.mjs && node --check start.mjs && node --check runtime-assets.mjs && node --check db.mjs && node --check sync_catalog.mjs && node --check assistant/knowledge.mjs && node --check assistant/chat.mjs && node --check scripts/apply-migrations.mjs && node --check scripts/provision-api-role.mjs && node --check scripts/upload-render-runtime-assets.mjs",
     "db:sync": "node --env-file-if-exists=.env sync_catalog.mjs",
     "db:provision-api-role": "node --env-file-if-exists=.env scripts/provision-api-role.mjs"
   },

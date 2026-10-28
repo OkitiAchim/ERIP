@@ -27,6 +27,7 @@ Use `backend/deploy/production.env.example` as a checklist, not as a secret file
 - `DATABASE_URL`, `DATABASE_SSL=true`, and optional CA file path
 - `ERIP_DATA_DIR` as the temporary runtime directory and `ERIP_PYTHON` as the deployment Python executable
 - `PROFILE_MAX_CONCURRENCY` within 1–32
+- `ERIP_ASSISTANT_CHAT_COMPLETIONS_URL`, `ERIP_ASSISTANT_MODEL`, and `ERIP_ASSISTANT_API_KEY` for the selected Cloudflare Workers AI Free pilot. Use the account-specific `/ai/v1/chat/completions` URL, a Free-eligible model, and an API token limited to Account > Workers AI > Read. Keep the token in Render and never in Netlify/Vite variables; `ERIP_ASSISTANT_REQUESTS_PER_10_MIN` defaults to 5 per API process.
 
 Production validates the database, TLS, data-directory, and exact HTTPS CORS configuration at startup. `/api/health/live` is process liveness; `/api/health` is readiness and stays non-ready until PostGIS, metadata, and runtime assets are installed. The Render health check uses liveness so the one-time runtime upload can run before readiness. The API emits JSON request logs with request ID, method, path (no query parameters), status, and duration. Configure the platform to restart on failure and retain logs outside the process.
 
@@ -54,6 +55,12 @@ npm run dev -- --host 127.0.0.1
 Vite proxies `/api` to `ERIP_API_PROXY_TARGET`, which defaults to `http://127.0.0.1:8791`. The frontend's `VITE_ERIP_API_URL` is empty for same-origin API paths and should only be set to the deployed API origin when the production frontend is hosted on a different origin. In that case, configure that exact HTTPS origin in the backend's `CORS_ORIGINS` and manage any map-provider key through the hosting platform's frontend environment/secrets configuration.
 
 The API reads temporary raster files restored from `runtime_assets`. `VITE_MAPTILER_API_KEY` is embedded in browser-delivered assets at build time; treat it as a public, domain-restricted key, not a secret. Configure allowed referrers/domains, permitted APIs, and quota limits with the map provider.
+
+## Assistant provider release gate
+
+The selected provider is Cloudflare Workers AI on its Free plan. It has a 10,000 Neuron daily free allocation, resets at 00:00 UTC, and stops serving requests after the free allocation is exhausted unless the account is moved to a paid plan. Some models are paid-only; the pilot model is `@cf/zai-org/glm-4.7-flash`, currently documented as Free-eligible. Cloudflare documents standard inference as zero-retention after processing and says it does not use Workers AI customer content to train models; avoid enabling provider-side logging/storage without reviewing its separate retention behavior. The selected model is supplied by a third party, so review its license as well.
+
+Create a Cloudflare API token limited to Account > Workers AI > Read and copy the account ID. Configure `ERIP_ASSISTANT_CHAT_COMPLETIONS_URL=https://api.cloudflare.com/client/v4/accounts/{ACCOUNT_ID}/ai/v1/chat/completions`, `ERIP_ASSISTANT_MODEL=@cf/zai-org/glm-4.7-flash`, and `ERIP_ASSISTANT_API_KEY` in the existing `erip-api` service's Render Environment page. The repository's `render.yaml` records these keys with `sync: false`; Render only prompts for those values when first creating a Blueprint, so for this existing service add them manually. Set `ERIP_ASSISTANT_REQUESTS_PER_10_MIN=5` for the Free pilot. Never add the token to Netlify or a `VITE_*` variable. Then set/confirm `VITE_ERIP_API_URL` in Netlify and the exact site origin in Render `CORS_ORIGINS`, deploy both services, and verify an in-scope reply, an out-of-scope refusal, source references, a clicked map profile, and the screening caveats on the live site. Do not declare completion until a real authenticated Cloudflare call and the deployed live response both succeed.
 
 ## Backup
 

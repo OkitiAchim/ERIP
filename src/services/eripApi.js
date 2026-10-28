@@ -27,3 +27,21 @@ export function getLocationProfile(longitude, latitude) {
   const params = new URLSearchParams({ lng: longitude, lat: latitude });
   return getJson(`/api/location-profile?${params}`);
 }
+
+export async function postAssistantChat(payload, signal) {
+  const response = await fetch(apiUrl("/api/assistant/chat"), {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+    signal,
+  });
+  const body = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    const error = new Error(body.message || body.error || `ERIP assistant returned ${response.status}`);
+    error.status = response.status;
+    error.code = body.code;
+    error.body = body;
+    throw error;
+  }
+  return body;
+}

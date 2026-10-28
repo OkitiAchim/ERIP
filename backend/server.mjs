@@ -8,6 +8,18 @@ import { fileURLToPath } from "node:url";
 import { execFile } from "node:child_process";
 import { databaseReadiness, loadPersistedLayers, pool } from "./db.mjs";
 import { runtimeAssetPaths } from "./runtime-assets.mjs";
+import {
+  buildAssistantKnowledge,
+  isERIPQuestion,
+  publicAssistantSources,
+  retrieveAssistantKnowledge,
+} from "./assistant/knowledge.mjs";
+import {
+  assistantFallback,
+  assistantMessagesPerWindow,
+  assistantProviderConfiguration,
+  generateGroundedAnswer,
+} from "./assistant/chat.mjs";
 
 const backendDir = dirname(fileURLToPath(import.meta.url));
 const rootDir = resolve(backendDir, "..");
@@ -24,8 +36,24 @@ const host = process.env.HOST || (isProduction ? "0.0.0.0" : "127.0.0.1");
 const maxConcurrentProfiles = process.env.PROFILE_MAX_CONCURRENCY === undefined
   ? 4
   : Number(process.env.PROFILE_MAX_CONCURRENCY);
+const assistantRequestWindowMs = 10 * 60 * 1000;
+const assistantMaxBodyBytes = 8 * 1024;
+const assistantMaxMessageChars = 1200;
 const bootstrapToken = process.env.ERIP_BOOTSTRAP_TOKEN || "";
 const bootstrapAssetSet = new Set(runtimeAssetPaths);
+let assistantWindowStartedAt = Date.now();
+let assistantWindowRequestCount = 0;
+let activeAssistantCalls = 0;
+
+function readJsonFileIfPresent(filePath) {
+  try {
+    return JSON.parse(readFileSync(filePath, "utf8"));
+  } catch {
+    return null;
+  }
+}
+
+const assistantSourceRegister = readJsonFileIfPresent(resolve(rootDir, "data", "source_register.json"));
 
 function configuredOrigins() {
   const raw = process.env.CORS_ORIGINS;
@@ -124,8 +152,92 @@ function applyCors(request, response) {
   if (!allowedOrigins.has(origin)) return false;
   response.setHeader("Access-Control-Allow-Origin", origin);
   response.setHeader("Vary", "Origin");
-  response.setHeader("Access-Control-Allow-Methods", "GET, OPTIONS");
+  response.setHeader("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
   response.setHeader("Access-Control-Allow-Headers", "Content-Type");
+  return true;
+}
+
+async function readAssistantRequest(request) {
+  const contentType = String(request.headers["content-type"] || "").split(";", 1)[0].trim().toLowerCase();
+  if (contentType !== "application/json") {
+    const error = new Error("Send the assistant question as application/json.");
+    error.statusCode = 415;
+    throw error;
+  }
+  const declaredSize = Number(request.headers["content-length"] || 0);
+  if (declaredSize > assistantMaxBodyBytes) {
+    request.resume();
+    const error = new Error("The assistant request is too large.");
+    error.statusCode = 413;
+    throw error;
+  }
+  const chunks = [];
+  let size = 0;
+  for await (const chunk of request) {
+    size += chunk.length;
+    if (size > assistantMaxBodyBytes) {
+      request.resume();
+      const error = new Error("The assistant request is too large.");
+      error.statusCode = 413;
+      throw error;
+    }
+    chunks.push(chunk);
+  }
+  let body;
+  try {
+    body = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+  } catch {
+    const error = new Error("The assistant request must contain valid JSON.");
+    error.statusCode = 400;
+    throw error;
+  }
+  if (typeof body?.message !== "string" || !body.message.trim()) {
+    const error = new Error("Provide a non-empty message.");
+    error.statusCode = 400;
+    throw error;
+  }
+  const message = body.message.trim();
+  if (message.length > assistantMaxMessageChars) {
+    const error = new Error(`The message must be ${assistantMaxMessageChars} characters or fewer.`);
+    error.statusCode = 413;
+    throw error;
+  }
+  const history = Array.isArray(body.history)
+    ? body.history.slice(-6).flatMap((entry) => {
+      if (!entry || !["user", "assistant"].includes(entry.role) || typeof entry.content !== "string") return [];
+      const content = entry.content.trim().slice(0, 700);
+      return content ? [{ role: entry.role, content }] : [];
+    })
+    : [];
+  const context = {};
+  if (body.context && typeof body.context === "object" && !Array.isArray(body.context)) {
+    if (typeof body.context.layerId === "string" && /^[a-z0-9-]{1,80}$/i.test(body.context.layerId)) {
+      context.layerId = body.context.layerId;
+    }
+    const point = body.context.location;
+    if (point !== undefined) {
+      if (!point || typeof point.lng !== "number" || typeof point.lat !== "number"
+        || !Number.isFinite(point.lng) || !Number.isFinite(point.lat)
+        || point.lng < -180 || point.lng > 180 || point.lat < -90 || point.lat > 90) {
+        const error = new Error("Map context must contain valid numeric longitude and latitude values.");
+        error.statusCode = 400;
+        throw error;
+      }
+      context.location = { lng: point.lng, lat: point.lat };
+    }
+  }
+  return { message, history, context };
+}
+
+function consumeAssistantRequestSlot() {
+  const now = Date.now();
+  if (now - assistantWindowStartedAt >= assistantRequestWindowMs) {
+    assistantWindowStartedAt = now;
+    assistantWindowRequestCount = 0;
+  }
+  const limit = assistantMessagesPerWindow();
+  if (assistantWindowRequestCount >= limit) return false;
+  assistantWindowRequestCount += 1;
   return true;
 }
 
@@ -223,6 +335,47 @@ async function receiveBootstrapAsset(request, relativePath) {
 
 let activeProfiles = 0;
 
+function sampleLocationProfile(longitude, latitude, requestId) {
+  if (activeProfiles >= maxConcurrentProfiles) {
+    const error = new Error("Location profile service is busy. Retry shortly.");
+    error.statusCode = 503;
+    error.code = "PROFILE_BUSY";
+    throw error;
+  }
+  activeProfiles += 1;
+  return new Promise((resolveProfile, rejectProfile) => {
+    execFile(
+      pythonPath,
+      [resolve(backendDir, "location_profile.py"), String(longitude), String(latitude)],
+      { cwd: rootDir, timeout: 15000, maxBuffer: 1024 * 1024, windowsHide: true },
+      (error, stdout, stderr) => {
+        activeProfiles -= 1;
+        if (error) {
+          const outside = stderr.includes("OUTSIDE_AOI");
+          const failure = new Error(outside
+            ? "No ERIP raster profile is available at that map location. The current analysis covers Akure South only."
+            : "Could not sample the selected map location.");
+          failure.statusCode = outside ? 404 : error.killed ? 504 : 500;
+          failure.code = outside ? "PROFILE_OUTSIDE_AOI" : error.killed ? "PROFILE_TIMEOUT" : error.code || "PROFILE_ERROR";
+          if (!outside) {
+            console.error(JSON.stringify({ event: "location_profile_error", request_id: requestId, code: failure.code }));
+          }
+          rejectProfile(failure);
+          return;
+        }
+        try {
+          resolveProfile(JSON.parse(stdout));
+        } catch {
+          const failure = new Error("Location profile returned invalid JSON.");
+          failure.statusCode = 500;
+          failure.code = "PROFILE_INVALID_RESPONSE";
+          rejectProfile(failure);
+        }
+      },
+    );
+  });
+}
+
 const server = createServer(async (request, response) => {
   const requestId = randomUUID();
   const started = process.hrtime.bigint();
@@ -290,6 +443,110 @@ const server = createServer(async (request, response) => {
         setTimeout(() => process.exit(0), 250).unref();
       });
       sendJson(response, 202, { status: "accepted", message: "Runtime assets are saved in PostgreSQL; the API will restart and reload them." });
+      return;
+    }
+
+    if (url.pathname === "/api/assistant/chat") {
+      if (request.method !== "POST") {
+        response.setHeader("Allow", "POST");
+        sendJson(response, 405, { error: "Use POST to send an assistant question." });
+        return;
+      }
+      try {
+        const assistantRequest = await readAssistantRequest(request);
+        const { message, context } = assistantRequest;
+        let assistantCatalog = catalog();
+        if (assistantCatalog && pool) {
+          try {
+            const database = await databaseReadiness();
+            if (database.status === "ready") {
+              const layers = await loadPersistedLayers();
+              if (layers?.length) assistantCatalog = { ...assistantCatalog, layers };
+            }
+          } catch {
+            // The tracked knowledge sources remain available if optional catalog refresh fails.
+          }
+        }
+        const knowledge = buildAssistantKnowledge({
+          sourceRegister: assistantSourceRegister,
+          dataCatalog: assistantCatalog,
+        });
+        const matches = retrieveAssistantKnowledge(message, knowledge);
+        const selectedLayer = context.layerId
+          ? assistantCatalog?.layers?.find((layer) => layer.id === context.layerId)
+          : null;
+        const selectedLayerKnowledge = selectedLayer
+          ? knowledge.find((record) => record.id === `runtime-layer-${String(selectedLayer.id).replace(/[^a-z0-9-]/gi, "-")}`)
+          : null;
+        const isContextualFollowUp = message.length <= 120 && assistantRequest.history.some(
+          (entry) => entry.role === "user" && isERIPQuestion(entry.content),
+        );
+        const locationQuestion = Boolean(context.location && /\b(this|that|selected|clicked|current)\b.{0,30}\b(location|point|cell|pixel|score|value|layer|reading)\b|\b(location|point|cell|pixel|score|value|layer|reading)\b.{0,30}\b(here|there|selected|clicked|map)\b|\b(what|show|explain)\b.{0,20}\b(here|there|this|that)\b/i.test(message));
+        const selectedLayerQuestion = Boolean(selectedLayerKnowledge && /\b(this|that|selected|current|active)\s+(layer|map|screening|index|score|value)\b/i.test(message));
+        const inProjectScope = isERIPQuestion(message) || locationQuestion || selectedLayerQuestion || isContextualFollowUp;
+        if (!inProjectScope) {
+          sendJson(response, 200, assistantFallback(message, isERIPQuestion));
+          return;
+        }
+        const groundedRecords = [];
+        for (const record of [selectedLayerKnowledge, ...matches]) {
+          if (record && !groundedRecords.some((existing) => existing.id === record.id)) groundedRecords.push(record);
+          if (groundedRecords.length >= 6) break;
+        }
+        if (!groundedRecords.length && !context.location) {
+          sendJson(response, 200, assistantFallback(message, isERIPQuestion));
+          return;
+        }
+        const config = assistantProviderConfiguration();
+        if (!config.configured) {
+          sendJson(response, 503, {
+            error: config.invalid ? "Assistant provider configuration is invalid." : "Assistant provider is not configured.",
+            code: config.invalid ? "ASSISTANT_CONFIGURATION_INVALID" : "ASSISTANT_NOT_CONFIGURED",
+            message: "The ERIP assistant is not available yet. Its AI service has not been configured.",
+            sources: publicAssistantSources(groundedRecords),
+          });
+          return;
+        }
+        if (activeAssistantCalls >= 2 || !consumeAssistantRequestSlot()) {
+          response.setHeader("Retry-After", String(Math.ceil(assistantRequestWindowMs / 1000)));
+          sendJson(response, 429, { error: "The ERIP assistant is at its request limit. Retry later." });
+          return;
+        }
+        activeAssistantCalls += 1;
+        try {
+          if (context.location) {
+            const pointProfile = await sampleLocationProfile(context.location.lng, context.location.lat);
+            groundedRecords.unshift({
+              id: "selected-map-location-profile",
+              title: `Sampled map location (${pointProfile.coordinates.latitude}, ${pointProfile.coordinates.longitude})`,
+              reference: "ERIP server-side location-profile service",
+              tags: ["selected location", "map cell", "raster profile", context.layerId || ""],
+              content: `This profile was sampled by the ERIP backend from its available raster files for the selected map coordinate. ${JSON.stringify(pointProfile)}. Interpret the susceptibility as relative, unvalidated screening only.`,
+              searchTokens: new Set(),
+            });
+          }
+          if (!groundedRecords.length) {
+            const projectOverview = knowledge.find((record) => record.id === "project-overview");
+            if (projectOverview) groundedRecords.push(projectOverview);
+          }
+          const answer = await generateGroundedAnswer(message, groundedRecords, config, assistantRequest.history);
+          sendJson(response, 200, {
+            status: "answered",
+            answer,
+            sources: publicAssistantSources(groundedRecords),
+          });
+        } finally {
+          activeAssistantCalls -= 1;
+        }
+      } catch (error) {
+        const statusCode = error.statusCode || (error.name === "TimeoutError" ? 504 : 502);
+        const code = error.code || (error.name === "TimeoutError" ? "ASSISTANT_PROVIDER_TIMEOUT" : "ASSISTANT_REQUEST_ERROR");
+        console.error(JSON.stringify({ event: "assistant_error", request_id: requestId, code }));
+        sendJson(response, statusCode, {
+          error: error.statusCode ? error.message : statusCode === 504 ? "The assistant provider timed out." : "The assistant could not complete this request.",
+          code,
+        });
+      }
       return;
     }
 
@@ -373,36 +630,19 @@ const server = createServer(async (request, response) => {
         sendJson(response, 400, { error: "Provide valid lng and lat query parameters." });
         return;
       }
-      if (activeProfiles >= maxConcurrentProfiles) {
-        response.setHeader("Retry-After", "2");
-        sendJson(response, 503, { error: "Location profile service is busy. Retry shortly." });
-        return;
+      try {
+        const profile = await sampleLocationProfile(lng, lat, requestId);
+        sendJson(response, 200, profile);
+      } catch (error) {
+        if (error.statusCode === 503) response.setHeader("Retry-After", "2");
+        sendJson(response, error.statusCode || 500, {
+          error: error.statusCode === 404
+            ? "Selected point is outside valid Akure South data coverage."
+            : error.statusCode === 503
+              ? error.message
+              : "Could not build location profile.",
+        });
       }
-      activeProfiles += 1;
-      execFile(
-        pythonPath,
-        [resolve(backendDir, "location_profile.py"), String(lng), String(lat)],
-        { cwd: rootDir, timeout: 15000, maxBuffer: 1024 * 1024, windowsHide: true },
-        (error, stdout, stderr) => {
-          activeProfiles -= 1;
-          if (response.destroyed || response.writableEnded) return;
-          if (error) {
-            const outside = stderr.includes("OUTSIDE_AOI");
-            if (!outside) {
-              console.error(JSON.stringify({ event: "location_profile_error", request_id: requestId, code: error.code || "PROFILE_ERROR" }));
-            }
-            sendJson(response, outside ? 404 : 500, {
-              error: outside ? "Selected point is outside valid Akure South data coverage." : "Could not build location profile.",
-            });
-            return;
-          }
-          try {
-            sendJson(response, 200, JSON.parse(stdout));
-          } catch {
-            sendJson(response, 500, { error: "Location profile returned invalid JSON." });
-          }
-        },
-      );
       return;
     }
 

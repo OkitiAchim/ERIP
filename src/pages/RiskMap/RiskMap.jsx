@@ -7,6 +7,7 @@ import maplibreWorkerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?worker&ur
 import "maplibre-gl/dist/maplibre-gl.css";
 import { apiUrl, getLayerCatalog, getLocationProfile } from "@/services/eripApi";
 import MethodologyTooltip from "@/components/MethodologyTooltip";
+import { useAssistantContext } from "@/components/assistant/AssistantContext";
 
 maplibregl.setWorkerUrl(maplibreWorkerUrl);
 
@@ -84,6 +85,7 @@ function LayerCatalogPanel({ catalogQuery, availableLayers, activeLayers, toggle
 
 export default function RiskMap() {
   const location = useLocation();
+  const { setMapContext } = useAssistantContext();
   const mapContainer = useRef(null);
   const map = useRef(null);
   const marker = useRef(null);
@@ -270,6 +272,20 @@ export default function RiskMap() {
 
   const availableLayers = catalogQuery.data?.layers || [];
   const selectedStatuses = activeLayers.map((id) => ({ id, ...layerStatus[id] })).filter((item) => item.label);
+  const selectedAssistantLayer = availableLayers.find((layer) => layer.id === activeLayers[activeLayers.length - 1]);
+  useEffect(() => {
+    setMapContext({
+      studyArea: catalogQuery.data?.study_area || "Akure South LGA",
+      layerId: selectedAssistantLayer?.id || null,
+      layerTitle: selectedAssistantLayer?.title || "",
+      location: selectedPoint ? {
+        lng: selectedPoint.lng,
+        lat: selectedPoint.lat,
+        label: selectedPoint.label || "",
+      } : null,
+    });
+  }, [catalogQuery.data?.study_area, selectedAssistantLayer?.id, selectedAssistantLayer?.title, selectedPoint, setMapContext]);
+  useEffect(() => () => setMapContext(null), [setMapContext]);
   const statusLabel = selectedStatuses.length === 0
     ? "No data layers selected"
     : selectedStatuses.length === 1
