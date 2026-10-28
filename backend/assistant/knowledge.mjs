@@ -1,4 +1,4 @@
-const PROJECT_TERMS = /\b(erip|environmental|dashboard|project|akure|nigeria|lga|study area|map|layer|raster|geotiff|geo tiff|dataset|data source|rainfall|precipitation|chirps|hydrosheds|worldpop|worldcover|land cover|population|slope|drainage|flow accumulation|flow direction|flood|susceptibility|screening|exposure|building|osm|srtm|dem|heat|pollution|boundary|aoi|method|methodology|validation|validated|forecast|warning|resolution|crs|epsg|nodata|pixel|cell|postgis|postgres|api|backend|frontend|pipeline)\b/i;
+const PROJECT_TERMS = /\b(erip|environmental|dashboard|project|akure|nigeria|lga|study area|map|layer|raster|geotiff|geo tiff|dataset|data source|rainfall|precipitation|chirps|hydrosheds|worldpop|worldcover|land cover|population|slope|drainage|flow accumulation|flow direction|flood(?:ing|ed|s)?|inundation|waterlogging|overflow|susceptibility|screening|exposure|building|osm|srtm|dem|heat|pollution|boundary|aoi|method|methodology|validation|validated|forecast|warning|resolution|crs|epsg|nodata|pixel|cell|postgis|postgres|api|backend|frontend|pipeline)\b/i;
 
 const STOP_WORDS = new Set([
   "about", "after", "also", "and", "are", "can", "does", "for", "from", "have", "how", "into", "its", "more", "not", "our", "please", "show", "that", "the", "their", "this", "what", "when", "where", "which", "with", "would", "you", "your",
@@ -9,7 +9,8 @@ const TERM_GROUPS = [
   ["people", "population", "worldpop", "residents", "exposure"],
   ["landcover", "land", "cover", "builtup", "built", "impervious", "worldcover"],
   ["flow", "drainage", "upstream", "accumulation", "hydrosheds", "direction"],
-  ["risk", "flood", "susceptibility", "screening", "hazard"],
+  ["risk", "flood", "inundation", "waterlogging", "overflow", "susceptibility", "screening", "hazard", "forecast", "warning", "probability", "event", "timing", "prediction", "historical", "rainfall"],
+  ["timing", "happen", "happens", "happening", "occur", "occurs", "occurrence", "forecast", "predict", "prediction", "future", "event", "warning", "date", "time", "when"],
   ["accuracy", "validation", "validated", "observations", "records"],
   ["resolution", "scale", "crs", "epsg", "grid", "pixel", "cell", "nodata"],
   ["structure", "architecture", "backend", "frontend", "api", "postgres", "postgis", "react", "vite"],
@@ -87,7 +88,8 @@ function tokenize(value) {
     .normalize("NFKD")
     .replace(/[\u0300-\u036f]/g, "")
     .match(/[a-z0-9]+/g)
-    ?.filter((term) => term.length > 1 && !STOP_WORDS.has(term)) || [];
+    ?.map((term) => ({ flooding: "flood", flooded: "flood", floods: "flood", inundation: "flood", waterlogging: "flood", overflow: "flood" }[term] || term))
+    .filter((term) => term.length > 1 && !STOP_WORDS.has(term)) || [];
 }
 
 function sourceRegisterKnowledge(sourceRegister) {
@@ -222,3 +224,4 @@ export function publicAssistantSources(records) {
   }
   return [...sources.values()];
 }
+
