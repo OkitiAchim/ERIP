@@ -55,14 +55,15 @@ export async function generateGroundedAnswer(question, records, config, history 
     body: JSON.stringify({
       model: config.model,
       temperature: 0.2,
-      max_tokens: 500,
+      max_completion_tokens: 500,
+      chat_template_kwargs: { enable_thinking: false },
       messages: [
         { role: "system", content: system },
         ...history.map(({ role, content }) => ({ role, content })),
         { role: "user", content: `ERIP source excerpts:\n\n${context}\n\nQuestion:\n${question}` },
       ],
     }),
-    signal: globalThis.AbortSignal.timeout(15000),
+    signal: globalThis.AbortSignal.timeout(30000),
   });
 
   if (!response.ok) {
@@ -94,3 +95,4 @@ export function assistantMessagesPerWindow(env = process.env) {
   const configured = Number(env.ERIP_ASSISTANT_REQUESTS_PER_10_MIN || 5);
   return Number.isInteger(configured) ? Math.min(60, Math.max(1, configured)) : 5;
 }
+
