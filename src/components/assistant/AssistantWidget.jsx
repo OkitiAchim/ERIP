@@ -5,9 +5,9 @@ import { postAssistantChat } from "@/services/eripApi";
 import { useAssistantContext } from "./AssistantContext";
 
 const starterQuestions = [
-  "What data supports the current map?",
-  "What does relative screening mean?",
-  "Can this show when flooding will happen?",
+  "Which area does ERIP currently cover?",
+  "What data feeds the flood-susceptibility layer?",
+  "How is the relative screening score calculated?",
 ];
 
 function SourceList({ sources = [] }) {
