@@ -376,6 +376,33 @@ function sampleLocationProfile(longitude, latitude, requestId) {
   });
 }
 
+let analyticsCache = null;
+let analyticsPending = null;
+
+function datasetAnalytics() {
+  if (analyticsCache && analyticsCache.expires > Date.now()) return Promise.resolve(analyticsCache.data);
+  if (analyticsPending) return analyticsPending;
+  // Share one bounded calculation across concurrent requests, including cold starts.
+  analyticsPending = new Promise((resolveAnalytics, rejectAnalytics) => {
+    execFile(pythonPath, [resolve(backendDir, "analytics.py")],
+      { cwd: rootDir, timeout: 15000, maxBuffer: 1024 * 1024, windowsHide: true },
+      (error, stdout) => {
+        if (error) {
+          rejectAnalytics(new Error("Dataset statistics could not be calculated. Retry shortly."));
+          return;
+        }
+        try {
+          const data = JSON.parse(stdout);
+          analyticsCache = { data, expires: Date.now() + 5 * 60 * 1000 };
+          resolveAnalytics(data);
+        } catch {
+          rejectAnalytics(new Error("Dataset statistics returned an invalid response."));
+        }
+      });
+  }).finally(() => { analyticsPending = null; });
+  return analyticsPending;
+}
+
 const server = createServer(async (request, response) => {
   const requestId = randomUUID();
   const started = process.hrtime.bigint();
@@ -600,6 +627,15 @@ const server = createServer(async (request, response) => {
 
     if (url.pathname === "/api/layers" || url.pathname === "/api/data-sources") {
       sendJson(response, 200, dataCatalog);
+      return;
+    }
+    if (url.pathname === "/api/analytics") {
+      try {
+        sendJson(response, 200, await datasetAnalytics());
+      } catch (error) {
+        response.setHeader("Retry-After", "5");
+        sendJson(response, 503, { error: error.message });
+      }
       return;
     }
     if (url.pathname === "/api/vector-sources") {

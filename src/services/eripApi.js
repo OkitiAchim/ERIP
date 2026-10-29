@@ -19,6 +19,10 @@ export function getLayerCatalog() {
   return getJson("/api/layers");
 }
 
+export function getAnalytics() {
+  return getJson("/api/analytics");
+}
+
 export function getBoundary() {
   return getJson("/api/boundary");
 }

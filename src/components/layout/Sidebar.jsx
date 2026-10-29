@@ -1,6 +1,7 @@
 import { NavLink } from "react-router-dom";
 import {
   Database,
+  ChartNoAxesCombined,
   LayoutDashboard,
   Map,
   MapPinned,
@@ -18,6 +19,11 @@ export const navigationItems = [
     to: "/map",
     label: "Risk Map",
     icon: Map,
+  },
+  {
+    to: "/analytics",
+    label: "Analytics",
+    icon: ChartNoAxesCombined,
   },
   {
     to: "/locations",
