@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
-import { AlertCircle, ChartNoAxesCombined, ChevronDown, Layers3, ListFilter, SlidersHorizontal, X } from "lucide-react";
+import { AlertCircle, ChartNoAxesCombined, ChevronDown, Info, Layers3, ListFilter, SlidersHorizontal, X } from "lucide-react";
 
 const controls = [
   { id: "layers", label: "Layers", icon: Layers3 },
@@ -53,11 +53,12 @@ export default function MapControls({ catalogQuery, activeLayers, toggleLayer, s
       </div>
       <Link to="/analytics" className="flex min-h-10 shrink-0 items-center gap-2 rounded-md px-2 text-xs text-neutral-400 transition hover:bg-white/[0.05] hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-200"><ChartNoAxesCombined className="size-4" /><span>Analytics</span></Link>
       {open && (
-        <div ref={panel} id={`map-tool-${open}`} tabIndex={-1} role="region" aria-label={controls.find((item) => item.id === open).label} onBlur={(event) => { if (!root.current?.contains(event.relatedTarget)) setOpen(null); }} className="absolute left-3 top-full mt-2 max-h-[min(65dvh,560px)] w-[min(360px,calc(100%-1.5rem))] overflow-y-auto overscroll-contain rounded-xl border border-white/10 bg-[#101010]/[0.98] p-4 shadow-2xl backdrop-blur-xl focus:outline-none sm:left-5">
-          <div className="mb-3 flex items-center justify-between gap-3">
+        <div ref={panel} id={`map-tool-${open}`} tabIndex={-1} role="region" aria-label={controls.find((item) => item.id === open).label} onBlur={(event) => { if (!root.current?.contains(event.relatedTarget)) setOpen(null); }} className="absolute left-3 top-full mt-2 flex max-h-[min(65dvh,560px)] w-[min(360px,calc(100%-1.5rem))] flex-col overflow-hidden rounded-2xl border border-white/10 bg-[#101010]/[0.98] shadow-2xl backdrop-blur-xl focus:outline-none sm:left-5">
+          <div className="flex shrink-0 items-center justify-between gap-3 px-4 pb-3 pt-4">
             <h2 className="text-sm font-medium text-white">{controls.find((item) => item.id === open).label}</h2>
             <button type="button" onClick={close} aria-label={`Close ${open}`} className="grid size-8 place-items-center rounded-md text-neutral-400 hover:bg-white/[0.06] hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-200"><X className="size-4" /></button>
           </div>
+          <div className="map-tool-scrollbar min-h-0 overflow-y-auto overscroll-contain rounded-b-2xl px-4 pb-4">
           {open !== "settings" && catalogQuery.isLoading && <p className="py-3 text-xs text-neutral-400">Loading the dataset catalog…</p>}
           {open !== "settings" && catalogQuery.isError && <div role="alert" className="space-y-3 text-xs leading-5 text-amber-100"><AlertCircle className="size-4" /><p>The layer catalog is unavailable. Check the ERIP API connection.</p><button type="button" onClick={() => catalogQuery.refetch()} className="rounded-md border border-white/10 px-3 py-2 hover:bg-white/5">Retry catalog</button></div>}
           {open === "layers" && <>
@@ -67,7 +68,16 @@ export default function MapControls({ catalogQuery, activeLayers, toggleLayer, s
               <span><span className="block text-xs font-medium text-neutral-200">{layer.title}</span><span className="mt-1 block text-[11px] leading-4 text-neutral-500">{layer.units}</span><span className="mt-1 block text-[10px] leading-4 text-neutral-500">{layer.source_date} · {layer.analysis_resolution}</span></span>
             </label>)}
             {!catalogQuery.isLoading && !catalogQuery.isError && layers.length === 0 && <p className="py-3 text-xs text-neutral-400">No datasets are available in this catalog.</p>}
-            {catalogQuery.data?.not_available?.length > 0 && <div className="mt-3 border-t border-white/[0.07] pt-3"><p className="text-[10px] uppercase tracking-wider text-neutral-500">Data gaps</p>{catalogQuery.data.not_available.map((item) => <p key={item.id} className="mt-2 text-[11px] leading-5 text-neutral-400">{item.title}: {item.reason}</p>)}</div>}
+            {catalogQuery.data?.not_available?.length > 0 && <details className="group mt-3 border-t border-white/[0.07] pt-2">
+              <summary aria-label="Data gaps and unavailable layers" title="Data gaps and unavailable layers" className="ml-auto flex size-9 cursor-pointer list-none items-center justify-center rounded-full text-neutral-400 transition hover:bg-white/[0.06] hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-200 group-open:bg-white/[0.06] group-open:text-amber-200 [&::-webkit-details-marker]:hidden">
+                <Info aria-hidden="true" className="size-4" />
+                <span className="sr-only">Data gaps and unavailable layers</span>
+              </summary>
+              <div className="mt-2 rounded-xl border border-white/[0.07] bg-white/[0.025] p-3">
+                <p className="text-[10px] uppercase tracking-wider text-neutral-500">Data gaps</p>
+                {catalogQuery.data.not_available.map((item) => <p key={item.id} className="mt-2 text-[11px] leading-5 text-neutral-400">{item.title}: {item.reason}</p>)}
+              </div>
+            </details>}
           </>}
           {open === "legend" && <>
             {selected.length === 0 && !catalogQuery.isLoading && !catalogQuery.isError && <p className="text-xs leading-5 text-neutral-400">Select a layer to see its legend and interpretation.</p>}
@@ -83,6 +93,7 @@ export default function MapControls({ catalogQuery, activeLayers, toggleLayer, s
             <button type="button" onClick={() => { focusLocation(null); close(); }} className="mt-2 min-h-10 w-full rounded-lg border border-white/10 px-3 text-left text-xs text-neutral-300 hover:bg-white/[0.06]">Recenter study area</button>
             <p className="mt-3 text-[11px] leading-5 text-neutral-500">Click the map to inspect the evidence at a location. Source dates and resolutions vary by dataset.</p>
           </>}
+          </div>
         </div>
       )}
     </div>

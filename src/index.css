@@ -68,6 +68,37 @@ button, input, textarea, select { font: inherit; }
   height: 0;
 }
 
+.map-tool-scrollbar {
+  color-scheme: dark;
+  scrollbar-width: thin;
+  scrollbar-color: #404040 #101010;
+}
+
+.map-tool-scrollbar::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+.map-tool-scrollbar::-webkit-scrollbar-track {
+  margin-block: 8px;
+  border-radius: 999px;
+  background: #101010;
+}
+
+.map-tool-scrollbar::-webkit-scrollbar-thumb {
+  border: 1px solid #101010;
+  border-radius: 999px;
+  background: #404040;
+}
+
+.map-tool-scrollbar::-webkit-scrollbar-thumb:hover {
+  background: #525252;
+}
+
+.map-tool-scrollbar::-webkit-scrollbar-corner {
+  background: #101010;
+}
+
 @theme inline {
   --font-heading: var(--font-sans);
   --font-sans: 'Geist Variable', sans-serif;

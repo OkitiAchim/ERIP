@@ -5,6 +5,9 @@ Legend and Map Settings expand from the toolbar directly below the Risk Map
 heading. Only one panel opens at a time; Escape returns focus to its
 button. Panels close on outside clicks and when keyboard focus leaves the tools.
 The map container has square corners and no permanent layer sidebar.
+Map tool panels have rounded, clipped edges and slim dark scrollbars. The layer
+list keeps data-gap information behind a keyboard-accessible info icon after
+the last layer; click or press Enter/Space to expand it.
 
 The Analytics navigation entry opens `/analytics`. Its dataset selector covers
 the available catalog layers. It offers a cell-value histogram and accessible
