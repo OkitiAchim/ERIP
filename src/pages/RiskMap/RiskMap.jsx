@@ -12,7 +12,7 @@ import { useAssistantContext } from "@/components/assistant/AssistantContext";
 
 maplibregl.setWorkerUrl(maplibreWorkerUrl);
 
-const fallbackBasemapStyle = "https://basemaps.cartocdn.com/gl/dark-matter-gl-style/style.json";
+const defaultBasemapStyle = "https://basemaps.cartocdn.com/gl/dark-matter-gl-style/style.json";
 
 const number = (value, digits = 2) => Number.isFinite(value) ? value.toFixed(digits) : "—";
 const layerStatus = {
@@ -51,12 +51,9 @@ export default function RiskMap() {
   useEffect(() => {
     if (!mapContainer.current || map.current) return undefined;
     const currentImageSpecs = imageSpecs.current;
-    const apiKey = import.meta.env.VITE_MAPTILER_API_KEY;
-    let usingFallbackBasemap = !apiKey;
-    let initialMapLoaded = false;
     const instance = new maplibregl.Map({
       container: mapContainer.current,
-      style: apiKey ? `https://api.maptiler.com/maps/streets-v2-dark/style.json?key=${apiKey}` : fallbackBasemapStyle,
+      style: defaultBasemapStyle,
       center: [5.1955, 7.2571], zoom: 11, attributionControl: false,
     });
     map.current = instance;
@@ -119,7 +116,6 @@ export default function RiskMap() {
     };
 
     instance.once("load", () => {
-      initialMapLoaded = true;
       setMapError("");
       instance.addSource("akure-south-boundary", { type: "geojson", data: apiUrl("/api/boundary") });
       instance.addLayer({ id: "akure-south-fill", type: "fill", source: "akure-south-boundary", paint: { "fill-color": "#f8fafc", "fill-opacity": 0.025 } });
@@ -130,14 +126,6 @@ export default function RiskMap() {
     instance.on("error", (event) => {
       const sourceId = event?.sourceId;
       if (sourceId && currentImageSpecs.has(sourceId) && retryImage(sourceId)) return;
-      // A browser key can be valid in production while rejecting localhost.
-      // Recover the initial basemap once, before ERIP overlays are installed.
-      if (!initialMapLoaded && !usingFallbackBasemap) {
-        usingFallbackBasemap = true;
-        setMapError("");
-        instance.setStyle(fallbackBasemapStyle);
-        return;
-      }
       if (event?.error?.message) setMapError("The map encountered a loading problem. Check your connection and reload the map.");
     });
     instance.on("sourcedata", (event) => {

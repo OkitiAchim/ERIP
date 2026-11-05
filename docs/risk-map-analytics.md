@@ -52,11 +52,11 @@ python -B -m unittest discover -s backend -p test_analytics.py -v
 The numerical tests cover finite values, zero values, constant and empty data,
 boundary clipping, NoData coverage, class-threshold ties, joint population
 denominators and rejection of grid misalignment. Check the two analytics chart
-measures and layer selection in the browser. MapTiler remains the primary
-basemap. If the key is missing or the initial basemap fails (including a
-localhost origin restriction), the map switches once to CARTO Dark Matter.
+measures and layer selection in the browser. CARTO Dark Matter is the default
+basemap in local and production environments, independent of the MapTiler key.
 Boundary, raster layers, location profiles and navigation initialize after
-the fallback loads. Native attribution follows the active basemap sources.
+the basemap loads. Native attribution follows the active basemap sources.
+MapTiler's browser key is still used for location search when configured.
 
 Provider references:
 - https://docs.maptiler.com/guides/credentials/api-key/
